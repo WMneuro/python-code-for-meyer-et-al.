@@ -1,0 +1,26 @@
+# Generated figures 
+*.pdf 
+*.png 
+
+# IDE settings 
+*.vscode/ 
+
+# Data files 
+*.csv 
+*.xlsx
+
+# Python cache 
+__pychache__/ 
+*py[cod]
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Virtual environments and variables
+venv/
+.venv/
+env/ 
+.env
+.env.*
