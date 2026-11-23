@@ -1,19 +1,37 @@
 # Protocol settings for the eyeblink conditioning experiment.
-# Not read by any code yet; the manifest only requires this file to exist.
-# Trial settings below match the headers of the data CSVs.
+# Values are taken from the MATLAB script EBCC_CSV_Amir4_05.m
+# (MATLAB variable names in brackets).
 
+# Event times in ms from trial start.
+timing:
+  baseline_start_ms: 200   # [Trial1Start] start of the pre-CS baseline window
+  cs_onset_ms: 500         # [CS1onset]
+  startle_end_ms: 580      # [CS1alpha] end of startle period
+  early_end_ms: 580        # [CS1early] end of early-CR period
+  us_onset_ms: 975         # [US1onset]
+  us_offset_ms: 1040       # [US1offset]
+
+# Amplitude thresholds, in signal units.
+thresholds:
+  cr_above_baseline: 0.5   # [AbsThresh] CR if signal >= baseline mean + this
+  bad_trial: 0.5           # [Badcriterion] trial excluded if baseline max >= this
+  pre_cs_blink: 0.5        # [Spontcriterion] pre-CS blink if baseline max >= this
+  double_cr: 1.0           # [doubleCRcriterion]
+
+# Trial types. Every trial is a CS-US (paired) trial; there are no CS-alone
+# trials. (EBCC_CSV.m listed every 10th trial as CS-alone too; that was wrong
+# for this data and is not carried over.)
+trial_types:
+  cs_us: all
+  cs_alone: []
+
+# Session settings. A session recorded in parts (Session1 + Session1B) is
+# appended into one continuous session; trials after max_trials are excluded.
+session:
+  max_trials: 100
+
+# For reference; matches the data file headers.
 trial:
-  length_s: 2.0
+  length_ms: 2000
   n_bins: 3968
-  bin_width_ms: 0.504
-
 signal: emg
-
-# TODO: fill in when known (times in seconds from trial start).
-stimuli:
-  cs:
-    onset_s: null
-    duration_s: null
-  us:
-    onset_s: null
-    duration_s: null

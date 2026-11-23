@@ -71,6 +71,25 @@ uv run meyer validate examples/manifest.example.yaml
 
 Add `--check-files` to also confirm that every data file it lists exists.
 
+Preprocess every session in a manifest:
+
+```bash
+uv run meyer preprocess manifest.yaml
+```
+
+This reads each session's CSV files (a session recorded in parts, such as
+Session1 + Session1B, is appended into one continuous session, and trials after
+`session.max_trials` in the protocol, currently 100, are excluded), then screens every trial using the pre-CS baseline
+window and thresholds in `protocols/ebcc.yaml`, which come from the MATLAB
+script `EBCC_CSV.m`. Results go to `src/outputs/preprocessed/` (change with `-o`):
+
+- `<session_id>.npz`: the trial data (trials x bins), bin times in ms, trial
+  numbers and which trials are included
+- `<session_id>_trials.csv`: one row per trial with its source file, baseline
+  mean and max, CR threshold, and the pre-CS blink, bad-trial and
+  over-trial-limit flags
+- `preprocessing_summary.csv`: trial counts for every session
+
 ## Tests
 
 ```bash

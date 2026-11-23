@@ -9,7 +9,9 @@ import argparse
 import sys
 
 from meyer_et_al.manifest import ManifestError, load_manifest
+from meyer_et_al.io.readers import ReaderError
 from meyer_et_al.manifest_builder import DEFAULT_PATTERN, write_manifest
+from meyer_et_al.protocol import ProtocolError
 
 
 def _validate(args: argparse.Namespace) -> int:
@@ -61,6 +63,26 @@ def _make_manifest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _preprocess(args: argparse.Namespace) -> int:
+    """Preprocess every session in a manifest and save the results."""
+    from meyer_et_al.preprocessing.preprocess import preprocess_manifest
+
+    try:
+        manifest = load_manifest(args.manifest, validate_paths=True)
+        summary = preprocess_manifest(manifest, args.output)
+    except (ManifestError, ReaderError, ProtocolError, FileNotFoundError) as exc:
+        print(f"Preprocessing failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Preprocessed {len(summary)} session(s), {int(summary['n_trials'].sum())} "
+        f"trial(s); {int(summary['n_bad'].sum())} bad trial(s) and "
+        f"{int(summary['n_over_trial_limit'].sum())} trial(s) past the trial limit. "
+        f"Results are in {args.output}"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="meyer", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -102,6 +124,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     make.add_argument("--role", default="emg", help="Role given to every file (default: emg).")
     make.set_defaults(func=_make_manifest)
+
+    prep = commands.add_parser(
+        "preprocess",
+        help="Read and screen every session in a manifest, and save the results.",
+    )
+    prep.add_argument("manifest", help="Path to the manifest YAML file.")
+    prep.add_argument(
+        "-o", "--output", default="src/outputs/preprocessed",
+        help="Folder for the results (default: src/outputs/preprocessed).",
+    )
+    prep.set_defaults(func=_preprocess)
 
     return parser
 
