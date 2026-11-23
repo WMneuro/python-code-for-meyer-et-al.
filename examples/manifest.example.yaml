@@ -1,0 +1,54 @@
+# Example project manifest. Copy this file and edit it for your data.
+# Paths are relative: data.root and protocol.config are relative to this
+# file's folder, and each file path is relative to data.root.
+
+schema_version: "1.0"   # keep the quotes, or YAML reads it as a number
+
+project:
+  id: meyer-et-al
+  name: Meyer et al.
+  description: Rat EMG eyeblink conditioning recordings.
+
+data:
+  root: ../src/data
+  defaults:
+    format: csv
+    delimiter: ","
+    encoding: utf-8
+
+experiments:
+  - experiment_id: ebcc
+    name: Eyeblink conditioning
+    protocol:
+      config: ../protocols/ebcc.yaml   # placeholder; no protocol file exists yet
+    animals:
+      - animal_id: R301
+        sessions:
+          - session_id: R301_S1
+            session_number: 1
+            files:
+              - file_id: R301_S1
+                path: R301_Session1.csv
+                role: emg
+          - session_id: R301_S2
+            session_number: 2
+            files:
+              - file_id: R301_S2
+                path: R301_Session2.csv
+                role: emg
+      - animal_id: R305
+        sessions:
+          # Session 1 was recorded in two parts, so it lists two files.
+          - session_id: R305_S1
+            session_number: 1
+            files:
+              - file_id: R305_S1A
+                path: R305_Session1.csv
+                role: emg
+                metadata:
+                  part: A
+              - file_id: R305_S1B
+                path: R305_Session1B.csv
+                role: emg
+                metadata:
+                  part: B

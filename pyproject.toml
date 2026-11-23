@@ -1,14 +1,31 @@
 [project]
-name= "meyer-et-al-code" 
-version= "0.1.0" 
-description= "Python codebase for meyer-et-al" 
-requires-python = ">= 3.12, < 3.13" 
-dependencies= [
-        "numpy",
-        "matplotlib",
-        "pynapple",
-        "pyyaml",
+name = "meyer-et-al-code"
+version = "0.1.0"
+description = "Python codebase for meyer-et-al"
+readme = "readme.md"
+requires-python = ">=3.12, <3.13"
+dependencies = [
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "pynapple",
+    "pyyaml",
 ]
 
 [project.scripts]
-meyer= "meyer_et_al.cli:main"
+meyer = "meyer_et_al.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/meyer_et_al"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,19 @@
+# Protocol settings for the eyeblink conditioning experiment.
+# Not read by any code yet; the manifest only requires this file to exist.
+# Trial settings below match the headers of the data CSVs.
+
+trial:
+  length_s: 2.0
+  n_bins: 3968
+  bin_width_ms: 0.504
+
+signal: emg
+
+# TODO: fill in when known (times in seconds from trial start).
+stimuli:
+  cs:
+    onset_s: null
+    duration_s: null
+  us:
+    onset_s: null
+    duration_s: null

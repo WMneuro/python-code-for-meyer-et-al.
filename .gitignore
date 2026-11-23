@@ -1,7 +1,4 @@
-```gitignore
-
 # Python
-
 __pycache__/
 *.py[cod]
 *$py.class
@@ -23,26 +20,25 @@ dist/
 htmlcov/
 
 # IDEs and editors
-
 .vscode/
 .idea/
 
 # Environment variables
-
 .env
 .env.*
 !.env.example
 
-# Experimental data
-
-# Raw and processed data
-src/data/*
+# Experimental data (raw and processed), kept out of git
+data/*
 !data/.gitkeep
+src/data/*
+!src/data/.gitkeep
 
 # Generated outputs
-
 outputs/*
 !outputs/.gitkeep
+src/outputs/*
+!src/outputs/.gitkeep
 
 # Generated figures
 *.png
@@ -50,7 +46,6 @@ outputs/*
 *.svg
 
 # Operating system files
-
 .DS_Store
 Thumbs.db
 desktop.ini

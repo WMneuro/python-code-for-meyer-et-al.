@@ -64,6 +64,13 @@ def _unique(values: list[str], location: str) -> None:
         raise ManifestValidationError(f"Duplicate {location}: {names}.")
 
 
+def _delimiter(value: Any, location: str) -> str:
+    """Parse a delimiter without stripping it, so a tab ("\\t") is allowed."""
+    if not isinstance(value, str) or value == "":
+        raise ManifestValidationError(f"{location} must be a non-empty string.")
+    return value
+
+
 def _relative_path(value: Any, location: str) -> Path:
     """Parse a non-empty relative path from the manifest."""
     path = Path(_string(value, location))
@@ -320,7 +327,14 @@ def manifest_from_dict(
     """Validate decoded YAML data and construct a ProjectManifest."""
     raw = _mapping(data, "manifest")
 
-    version = _string(raw.get("schema_version"), "schema_version")
+    raw_version = raw.get("schema_version")
+    if isinstance(raw_version, (int, float)) and not isinstance(raw_version, bool):
+        # Unquoted ``schema_version: 1.0`` is read by YAML as a number.
+        raise ManifestValidationError(
+            f"schema_version must be quoted, e.g. schema_version: "
+            f'"{SCHEMA_VERSION}" (got the number {raw_version!r}).'
+        )
+    version = _string(raw_version, "schema_version")
     if version != SCHEMA_VERSION:
         raise ManifestValidationError(
             f"Unsupported schema_version {version!r}; "
@@ -346,7 +360,7 @@ def manifest_from_dict(
     data_config = DataConfig(
         root=_relative_path(data_data.get("root"), "data.root"),
         format=_string(defaults.get("format", "csv"), "data.defaults.format"),
-        delimiter=_string(
+        delimiter=_delimiter(
             defaults.get("delimiter", ","),
             "data.defaults.delimiter",
         ),
