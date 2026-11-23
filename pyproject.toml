@@ -3,9 +3,9 @@ name= "meyer-et-al-code"
 version= "0.1.0" 
 description= "Python codebase for meyer-et-al" 
 requires-python = ">= 3.12, < 3.13" 
-dependencies= [ 
-        "numpy", 
-        "matplotlib", 
+dependencies= [
+        "numpy",
+        "matplotlib",
         "pynapple",
         "pyyaml",
 ]
