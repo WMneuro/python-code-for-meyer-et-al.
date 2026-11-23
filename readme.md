@@ -1,6 +1,6 @@
 # Meyer et al. Python Codebase
 
-Python codebase for organizing, processing, analyzing, and visualizing experimental data associated with the Meyer et al. research project.
+Python codebase for organizing, processing, analyzing, and visualizing experimental data associated with the Meyer et al.
 
 The goal is to convert existing MATLAB analysis workflows into a modular Python package with a command-line interface (CLI). A manifest file will be used to organize experimental datasets and specify file locations.
 
