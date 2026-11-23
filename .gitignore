@@ -1,26 +1,56 @@
-# Generated figures 
-*.pdf 
-*.png 
+```gitignore
 
-# IDE settings 
-*.vscode/ 
+# Python
 
-# Data files 
-*.csv 
-*.xlsx
+__pycache__/
+*.py[cod]
+*$py.class
 
-# Python cache 
-__pychache__/ 
-*py[cod]
+# Virtual environments
+.venv/
+venv/
+env/
 
-# OS files
+# Python packaging / build artifacts
+build/
+dist/
+*.egg-info/
+
+# Testing and linting
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# IDEs and editors
+
+.vscode/
+.idea/
+
+# Environment variables
+
+.env
+.env.*
+!.env.example
+
+# Experimental data
+
+# Raw and processed data
+data/*
+!data/.gitkeep
+
+# Generated outputs
+
+outputs/*
+!outputs/.gitkeep
+
+# Generated figures
+*.png
+*.pdf
+*.svg
+
+# Operating system files
+
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Virtual environments and variables
-venv/
-.venv/
-env/ 
-.env
-.env.*
