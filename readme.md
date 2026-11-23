@@ -23,14 +23,14 @@ The goal is to convert existing MATLAB analysis workflows into a modular Python 
 
 ```text
 .
-├── src/                 # Python package source code
-├── tests/               # Automated tests
-├── examples/            # Example manifests and usage
-├── docs/                # Project documentation
-├── data/                # Local experimental data (not tracked)
-├── outputs/             # Generated results and figures
-├── pyproject.toml        # Project configuration and dependencies
-└── uv.lock               # Locked dependency versions
+├── src/                 
+├── tests/               
+├── examples/            
+├── docs/                
+├── data/                
+├── outputs/             
+├── pyproject.toml        
+└── uv.lock               
 ```
 
 *The project structure is under development.*
