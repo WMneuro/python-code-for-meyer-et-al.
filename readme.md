@@ -90,6 +90,48 @@ script `EBCC_CSV.m`. Results go to `src/outputs/preprocessed/` (change with `-o`
   over-trial-limit flags
 - `preprocessing_summary.csv`: trial counts for every session
 
+Score CRs and URs for every session (run `preprocess` first):
+
+```bash
+uv run meyer score manifest.yaml
+```
+
+This ports the CS-US scoring of `EBCC_CSV.m`. For each included trial it finds
+a startle, an early CR and a CR (signal reaching baseline mean + 0.5 in that
+window), the CR onset, peak latency and amplitude, and the UR amplitude after
+the US. Results go to `src/outputs/scores/` (change with `-o`; read preprocessed
+files from another folder with `-i`):
+
+- `<session_id>_trial_scores.csv`: one row per trial, with its category
+  (1 = CR, 0 = no CR, -1 = rejected for a pre-CS blink) and scores
+- `session_scores.csv`: one row per session with % CRs, CR magnitude and
+  amplitude, CR onset and peak (mean and SD), UR amplitude, % early CRs,
+  % startle, % pre-CS blinks and the 15-bin CR onset histogram, as in the
+  script's `summary.tsv`
+
+Differences from the script: % pre-CS blinks is divided by the number of trials
+in the session, and values with nothing to average (such as CR onset in a
+session with no CRs) are left empty instead of 0.
+
+Plot EMG PSTHs grouped by session number (run `preprocess` first):
+
+```bash
+uv run meyer psth manifest.yaml
+```
+
+One panel per session number (all Session 1s, all Session 2s, ...). Each
+animal's included trials are averaged, binned (10 ms bins aligned to CS onset),
+and the panel shows the mean ± SEM across animals. The shaded area is the CS window (CS onset to US onset) and the dashed line
+marks US onset. Writes `src/outputs/figures/psth_<experiment>.png` and `.svg`,
+the plotted values as
+`psth_<experiment>.csv`, and each animal's trace as `psth_<experiment>_animals.csv`.
+Options: `--bin-ms 20`, `--baseline-subtract` (subtract each trial's pre-CS
+baseline first), `--zscore` (z-score each animal's session against its pre-CS
+baseline, pooled across the session's included trials), `--ymax 1.5` (zoom in
+below the UR peak to see CRs), `--sessions 1 5 10` (plot only those session
+numbers), `--individual` (also write one 5 × 4 in figure per session,
+`psth_<experiment>_session<NN>.png` and `.svg`).
+
 ### Working with sessions in Pynapple
 
 A preprocessed session can be loaded as Pynapple objects. The EMG is a

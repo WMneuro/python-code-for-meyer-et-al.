@@ -18,6 +18,11 @@ thresholds:
   pre_cs_blink: 0.5        # [Spontcriterion] pre-CS blink if baseline max >= this
   double_cr: 1.0           # [doubleCRcriterion]
 
+# Session summary settings.
+scoring:
+  onset_histogram_bins: 15        # [output_bins1] CR onset histogram bins
+  onset_histogram_end_ms: 975     # [CS1scoring_period] histogram spans CS onset..this
+
 # Trial types. Every trial is a CS-US (paired) trial; there are no CS-alone
 # trials. (EBCC_CSV.m listed every 10th trial as CS-alone too; that was wrong
 # for this data and is not carried over.)

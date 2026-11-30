@@ -83,6 +83,45 @@ def _preprocess(args: argparse.Namespace) -> int:
     return 0
 
 
+def _score(args: argparse.Namespace) -> int:
+    """Score every session in a manifest from its preprocessed files."""
+    from meyer_et_al.analysis.ebcc import score_manifest
+
+    try:
+        manifest = load_manifest(args.manifest)
+        summary = score_manifest(manifest, args.preprocessed, args.output)
+    except (ManifestError, ProtocolError, FileNotFoundError, ValueError) as exc:
+        print(f"Scoring failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Scored {len(summary)} session(s), {int(summary['n_scored'].sum())} trial(s), "
+        f"{int(summary['n_cr'].sum())} CR(s). Results are in {args.output}"
+    )
+    return 0
+
+
+def _psth(args: argparse.Namespace) -> int:
+    """Plot PSTHs grouped by session number."""
+    from meyer_et_al.visualization.plots import make_psth_figures
+
+    try:
+        manifest = load_manifest(args.manifest)
+        written = make_psth_figures(
+            manifest, args.preprocessed, args.output,
+            bin_ms=args.bin_ms, baseline_subtract=args.baseline_subtract,
+            zscore=args.zscore, ymax=args.ymax, sessions=args.sessions,
+            individual=args.individual,
+        )
+    except (ManifestError, ProtocolError, FileNotFoundError, ValueError) as exc:
+        print(f"PSTH failed: {exc}", file=sys.stderr)
+        return 1
+    for path in written:
+        print(f"Wrote {path} and {path.with_suffix('.svg').name}")
+    print(f"Plotted data is in the .csv files beside them in {args.output}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="meyer", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -135,6 +174,61 @@ def build_parser() -> argparse.ArgumentParser:
         help="Folder for the results (default: src/outputs/preprocessed).",
     )
     prep.set_defaults(func=_preprocess)
+
+    score = commands.add_parser(
+        "score",
+        help="Score CRs and URs for every session (run preprocess first).",
+    )
+    score.add_argument("manifest", help="Path to the manifest YAML file.")
+    score.add_argument(
+        "-i", "--preprocessed", default="src/outputs/preprocessed",
+        help="Folder with preprocess results (default: src/outputs/preprocessed).",
+    )
+    score.add_argument(
+        "-o", "--output", default="src/outputs/scores",
+        help="Folder for the results (default: src/outputs/scores).",
+    )
+    score.set_defaults(func=_score)
+
+    psth = commands.add_parser(
+        "psth",
+        help="Plot EMG PSTHs grouped by session number, mean ± SEM across animals.",
+    )
+    psth.add_argument("manifest", help="Path to the manifest YAML file.")
+    psth.add_argument(
+        "-i", "--preprocessed", default="src/outputs/preprocessed",
+        help="Folder with preprocess results (default: src/outputs/preprocessed).",
+    )
+    psth.add_argument(
+        "-o", "--output", default="src/outputs/figures",
+        help="Folder for the figure and its data (default: src/outputs/figures).",
+    )
+    psth.add_argument(
+        "--bin-ms", type=float, default=10.0, help="Bin size in ms (default: 10)."
+    )
+    normalize = psth.add_mutually_exclusive_group()
+    normalize.add_argument(
+        "--baseline-subtract", action="store_true",
+        help="Subtract each trial's pre-CS baseline mean before averaging.",
+    )
+    normalize.add_argument(
+        "--zscore", action="store_true",
+        help="Z-score each animal's session against its pooled pre-CS baseline "
+        "(mean and SD of the 200-500 ms window across included trials).",
+    )
+    psth.add_argument(
+        "--ymax", type=float, default=None,
+        help="Top of the y-axis, e.g. 1.5 to zoom in on CRs below the UR peak.",
+    )
+    psth.add_argument(
+        "--sessions", type=int, nargs="+", default=None, metavar="N",
+        help="Only plot these session numbers, e.g. --sessions 1 5 10 (default: all).",
+    )
+    psth.add_argument(
+        "--individual", action="store_true",
+        help="Also write one figure per session, psth_<experiment>_session<NN>.png.",
+    )
+    psth.set_defaults(func=_psth)
 
     return parser
 

@@ -29,3 +29,4 @@ packages = ["src/meyer_et_al"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]

@@ -36,10 +36,19 @@ class Thresholds:
 
 
 @dataclass(frozen=True)
+class Scoring:
+    """Settings for the session summary."""
+
+    onset_histogram_bins: int = 15  # [output_bins1]
+    onset_histogram_end_ms: float = 975.0  # [CS1scoring_period]
+
+
+@dataclass(frozen=True)
 class Protocol:
     timing: Timing
     thresholds: Thresholds
     max_trials: int | None = None  # trials after this number are excluded
+    scoring: Scoring = Scoring()
     source: Path | None = None
 
 
@@ -78,8 +87,26 @@ def protocol_from_dict(raw: dict[str, Any], source: Path | None = None) -> Proto
     ):
         raise ProtocolError("session.max_trials must be a positive integer or null.")
 
+    scoring_raw = raw.get("scoring") or {}
+    if not isinstance(scoring_raw, dict):
+        raise ProtocolError("scoring must be a mapping.")
+    n_bins = scoring_raw.get("onset_histogram_bins", 15)
+    if isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 1:
+        raise ProtocolError("scoring.onset_histogram_bins must be a positive integer.")
+    end_ms = (
+        _number(scoring_raw, "onset_histogram_end_ms", "scoring")
+        if "onset_histogram_end_ms" in scoring_raw
+        else timing.us_onset_ms
+    )
+    if end_ms <= timing.cs_onset_ms:
+        raise ProtocolError("scoring.onset_histogram_end_ms must be after cs_onset_ms.")
+
     return Protocol(
-        timing=timing, thresholds=thresholds, max_trials=max_trials, source=source
+        timing=timing,
+        thresholds=thresholds,
+        max_trials=max_trials,
+        scoring=Scoring(onset_histogram_bins=n_bins, onset_histogram_end_ms=end_ms),
+        source=source,
     )
 
 
