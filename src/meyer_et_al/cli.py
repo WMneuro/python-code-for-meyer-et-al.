@@ -122,6 +122,25 @@ def _psth(args: argparse.Namespace) -> int:
     return 0
 
 
+def _trials(args: argparse.Namespace) -> int:
+    """Plot every trial of each selected session as a 3D waterfall."""
+    from meyer_et_al.visualization.waterfall import make_trial_waterfalls
+
+    try:
+        manifest = load_manifest(args.manifest)
+        written = make_trial_waterfalls(
+            manifest, args.preprocessed, args.output, sessions=args.sessions,
+            animals=args.animals, bin_ms=args.bin_ms, zmax=args.zmax,
+            elev=args.elev, azim=args.azim,
+        )
+    except (ManifestError, ProtocolError, FileNotFoundError, ValueError) as exc:
+        print(f"Trial plot failed: {exc}", file=sys.stderr)
+        return 1
+    for path in written:
+        print(f"Wrote {path} and {path.with_suffix('.svg').name}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="meyer", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -229,6 +248,45 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also write one figure per session, psth_<experiment>_session<NN>.png.",
     )
     psth.set_defaults(func=_psth)
+
+    trials = commands.add_parser(
+        "trials",
+        help="Plot every trial of a session as a 3D z-scored waterfall, trial 1 in front.",
+    )
+    trials.add_argument("manifest", help="Path to the manifest YAML file.")
+    trials.add_argument(
+        "-i", "--preprocessed", default="src/outputs/preprocessed",
+        help="Folder with preprocess results (default: src/outputs/preprocessed).",
+    )
+    trials.add_argument(
+        "-o", "--output", default="src/outputs/figures/trials",
+        help="Folder for the figures (default: src/outputs/figures/trials).",
+    )
+    trials.add_argument(
+        "--sessions", type=int, nargs="+", default=None, metavar="N",
+        help="Session numbers to plot, e.g. --sessions 11 (default: all).",
+    )
+    trials.add_argument(
+        "--animals", nargs="+", default=None, metavar="ID",
+        help="Animals to plot, e.g. --animals R301 R303 (default: all).",
+    )
+    trials.add_argument(
+        "--bin-ms", type=float, default=10.0, help="Bin size in ms (default: 10)."
+    )
+    trials.add_argument(
+        "--zmax", type=float, default=None,
+        help="Clip traces at this z-score (default: 99th percentile of the "
+        "session's included trials).",
+    )
+    trials.add_argument(
+        "--elev", type=float, default=35,
+        help="Viewing height in degrees above the floor (default: 35).",
+    )
+    trials.add_argument(
+        "--azim", type=float, default=-60,
+        help="Viewing direction in degrees around the vertical axis (default: -60).",
+    )
+    trials.set_defaults(func=_trials)
 
     return parser
 

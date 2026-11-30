@@ -122,3 +122,42 @@ def test_cli_psth_individual_sessions(tmp_path, ebcc_csv):
     assert sorted(psth["session_number"].unique()) == [1, 3]
     # asking for a session that isn't in the manifest is an error, not an empty plot
     assert main(["psth", manifest, "-i", prep, "-o", out, "--sessions", "9"]) == 1
+
+
+def test_cli_trials_writes_one_waterfall_per_session(tmp_path, ebcc_csv):
+    from meyer_et_al.manifest import load_manifest
+    from meyer_et_al.preprocessing.cleaning import baseline_window
+    from meyer_et_al.protocol import load_protocol
+    from meyer_et_al.visualization.waterfall import trial_matrix
+
+    rng = np.random.default_rng(6)
+    for animal in ("R301", "R302"):
+        for session in (1, 2):
+            data = 0.1 + rng.normal(0, 0.01, size=(5, N_BINS))
+            data[0, 500:600] = 0.9  # trial 1 fails screening (pre-CS blink)
+            ebcc_csv(tmp_path / "data" / f"{animal}_Session{session}.csv", data)
+    (tmp_path / "protocols").mkdir()
+    (tmp_path / "protocols" / "ebcc.yaml").write_text(REPO_PROTOCOL.read_text())
+    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data")
+    manifest, prep, out = (str(tmp_path / p) for p in ("manifest.yaml", "prep", "trials"))
+
+    assert main(["preprocess", manifest, "-o", prep]) == 0
+    assert main(["trials", manifest, "-i", prep, "-o", out, "--sessions", "2",
+                 "--animals", "R302", "--zmax", "10", "--elev", "20",
+                 "--azim", "-45"]) == 0
+    assert [p.name for p in sorted((tmp_path / "trials").iterdir())] == [
+        "trials_R302_S02.png", "trials_R302_S02.svg"]
+    assert main(["trials", manifest, "-i", prep, "-o", out, "--sessions", "7"]) == 1
+
+    # every trial is kept, z-scored against the included trials' baseline only
+    protocol = load_protocol(REPO_PROTOCOL)
+    centers, values, trials = trial_matrix(tmp_path / "prep" / "R301_S01.npz",
+                                           protocol, 10.0)
+    assert values.shape == (5, centers.size)
+    assert list(trials["included"]) == [False, True, True, True, True]
+    saved = np.load(tmp_path / "prep" / "R301_S01.npz")["data"]
+    baseline = saved[1:, baseline_window(protocol, BIN_WIDTH)]
+    z = (saved[2] - baseline.mean()) / baseline.std(ddof=1)
+    _, expected = bin_trace(z, np.arange(1, N_BINS + 1) * BIN_WIDTH, 500, 10)
+    np.testing.assert_allclose(values[2], expected)
+    assert load_manifest(tmp_path / "manifest.yaml")  # manifest untouched

@@ -72,6 +72,14 @@ def bin_trace(trace: np.ndarray, time_ms: np.ndarray, cs_onset_ms: float, bin_ms
     return (bins + 0.5) * bin_ms, values
 
 
+def zscore_trials(data: np.ndarray, baseline: np.ndarray, label: str) -> np.ndarray:
+    """Z-score ``data`` against the pooled mean and SD (ddof=1) of ``baseline``."""
+    sd = baseline.std(ddof=1)
+    if not sd > 0:
+        raise ValueError(f"{label}: baseline SD is zero, cannot z-score.")
+    return (data - baseline.mean()) / sd
+
+
 def animal_traces(
     manifest: ProjectManifest,
     experiment: Experiment,
@@ -98,13 +106,9 @@ def animal_traces(
             if baseline_subtract:
                 trial_data = trial_data - trial_data[:, window].mean(axis=1, keepdims=True)
             elif zscore:
-                baseline = trial_data[:, window]
-                sd = baseline.std(ddof=1)
-                if not sd > 0:
-                    raise ValueError(
-                        f"{session.session_id}: baseline SD is zero, cannot z-score."
-                    )
-                trial_data = (trial_data - baseline.mean()) / sd
+                trial_data = zscore_trials(
+                    trial_data, trial_data[:, window], session.session_id
+                )
             time_ms = np.arange(1, data.shape[1] + 1) * bin_width_ms
             centers, values = bin_trace(
                 trial_data.mean(axis=0), time_ms, protocol.timing.cs_onset_ms, bin_ms
@@ -147,6 +151,41 @@ def plot_sem_band(ax, time, mean, sem, color) -> int:
     return int(valid.sum())
 
 
+def _event_times(protocol: Protocol) -> tuple[float, float, float]:
+    """CS window start/end and US onset, in ms from CS onset."""
+    timing = protocol.timing
+    us_onset = timing.us_onset_ms - timing.cs_onset_ms
+    return 0.0, us_onset, us_onset  # the CS window runs from CS onset to US onset
+
+
+def _draw_panel(ax, data: pd.DataFrame, protocol: Protocol) -> int:
+    """Draw one session's mean ± SEM with the CS fill and US line; return n animals."""
+    cs_start, cs_end, us_onset = _event_times(protocol)
+    t, mean, sem = data["time_ms"], data["mean"], data["sem"]
+    ax.axvspan(cs_start, cs_end, color=CS_SHADE, linewidth=0, zorder=0)
+    plot_sem_band(ax, t, mean, sem, LINE)
+    ax.plot(t, mean, color=LINE, linewidth=2, zorder=2)
+    ax.axvline(us_onset, color="black", linestyle="--", linewidth=1, zorder=3)
+    return int(data["n_animals"].max())
+
+
+def _label_events(ax, protocol: Protocol) -> None:
+    """Name the CS fill and the US line just above the plot area.
+
+    The labels sit outside the axes (between the panel title and the top
+    spine), so no trace can run through them whatever the y range.
+    """
+    cs_start, cs_end, us_onset = _event_times(protocol)
+    label_at = ax.get_xaxis_transform()  # x in data units, y in axes fraction
+    ax.text((cs_start + cs_end) / 2, 1.01, "CS", fontsize=10, ha="center",
+            va="bottom", transform=label_at, clip_on=False)
+    ax.text(us_onset, 1.01, "US", fontsize=10, ha="center", va="bottom",
+            transform=label_at, clip_on=False)
+
+
+TITLE_PAD = 18  # points between a panel title and the axes, room for CS/US labels
+
+
 def plot_psth_by_session(
     psth: pd.DataFrame,
     protocol: Protocol,
@@ -163,26 +202,17 @@ def plot_psth_by_session(
     line. Writes ``output`` as PNG and an SVG beside it.
     """
     sessions = sorted(psth["session_number"].unique())
+    ncols = min(ncols, len(sessions))
     nrows = math.ceil(len(sessions) / ncols)
-    timing = protocol.timing
-    cs_start = 0.0
-    cs_end = timing.us_onset_ms - timing.cs_onset_ms
-    us_onset = timing.us_onset_ms - timing.cs_onset_ms
 
     with plt.rc_context(STYLE):
         fig, axes = plt.subplots(
-            nrows, ncols, figsize=(4.0 * ncols, 3.2 * nrows), sharex=True, sharey=True,
+            nrows, ncols, figsize=(4.0 * ncols, 3.4 * nrows), sharex=True, sharey=True,
             squeeze=False,
         )
         for ax, number in zip(axes.flat, sessions):
-            data = psth[psth["session_number"] == number]
-            t, mean, sem = data["time_ms"], data["mean"], data["sem"]
-            ax.axvspan(cs_start, cs_end, color=CS_SHADE, linewidth=0, zorder=0)
-            plot_sem_band(ax, t, mean, sem, LINE)
-            ax.plot(t, mean, color=LINE, linewidth=2, zorder=2)
-            ax.axvline(us_onset, color="black", linestyle="--", linewidth=1, zorder=3)
-            n = int(data["n_animals"].max())
-            ax.set_title(f"Session {number} (n = {n})", loc="left")
+            n = _draw_panel(ax, psth[psth["session_number"] == number], protocol)
+            ax.set_title(f"Session {number} (n = {n})", loc="left", pad=TITLE_PAD)
 
         for ax in axes.flat[len(sessions):]:
             ax.set_visible(False)
@@ -192,23 +222,44 @@ def plot_psth_by_session(
             ax.set_ylabel(y_label)
         if ymax is not None:
             axes.flat[0].set_ylim(top=ymax)
-
-        # Name the shaded window and the dashed line once, on the first panel,
-        # along the bottom edge where they stay clear of the response.
-        first = axes.flat[0]
-        label_at = first.get_xaxis_transform()  # x in data, y in axes fraction
-        first.text((cs_start + cs_end) / 2, 0.03, "CS", fontsize=10, ha="center",
-                   va="bottom", transform=label_at)
-        first.text(us_onset, 0.03, " US", fontsize=10, ha="left", va="bottom",
-                   transform=label_at)
+        _label_events(axes.flat[0], protocol)  # once, on the first panel
 
         fig.suptitle(title, x=0.01, ha="left", fontsize=14)
         fig.tight_layout()
-        output.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output, dpi=300)
-        fig.savefig(output.with_suffix(".svg"))
-        plt.close(fig)
+        _save(fig, output)
     return output
+
+
+def plot_psth_session(
+    data: pd.DataFrame,
+    protocol: Protocol,
+    output: Path,
+    *,
+    title: str,
+    y_label: str,
+    ymax: float | None = None,
+) -> Path:
+    """One session's PSTH on its own axes (5 x 4 in, like plot_lifetime_simple.py)."""
+    with plt.rc_context(STYLE):
+        fig, ax = plt.subplots(figsize=(5, 4))
+        _draw_panel(ax, data, protocol)
+        ax.set_title(title, loc="left", pad=TITLE_PAD)
+        ax.set_xlabel("Time from CS onset (ms)")
+        ax.set_ylabel(y_label)
+        if ymax is not None:
+            ax.set_ylim(top=ymax)
+        _label_events(ax, protocol)
+        fig.tight_layout()
+        _save(fig, output)
+    return output
+
+
+def _save(fig, output: Path) -> None:
+    """Write ``output`` (PNG, 300 dpi) and an SVG beside it, then close the figure."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, dpi=300)
+    fig.savefig(output.with_suffix(".svg"))
+    plt.close(fig)
 
 
 def make_psth_figures(
@@ -220,11 +271,15 @@ def make_psth_figures(
     baseline_subtract: bool = False,
     zscore: bool = False,
     ymax: float | None = None,
+    sessions: list[int] | None = None,
+    individual: bool = False,
 ) -> list[Path]:
     """Write ``psth_<experiment>.png`` and ``psth_<experiment>.csv`` per experiment.
 
     The CSV holds the plotted values (session_number, time_ms, mean, sem,
     n_animals); ``psth_<experiment>_animals.csv`` holds each animal's trace.
+    ``sessions`` limits the plot to those session numbers. With ``individual``
+    each session also gets its own figure, ``psth_<experiment>_session<NN>.png``.
     """
     if bin_ms <= 0:
         raise ValueError("bin_ms must be positive.")
@@ -236,6 +291,13 @@ def make_psth_figures(
             manifest, experiment, protocol, preprocessed_dir, bin_ms, baseline_subtract,
             zscore,
         )
+        if sessions:
+            missing = sorted(set(sessions) - set(traces["session_number"]))
+            if missing:
+                raise ValueError(
+                    f"Experiment {experiment.experiment_id} has no session(s) {missing}."
+                )
+            traces = traces[traces["session_number"].isin(sessions)]
         psth = psth_by_session(traces)
         stem = f"psth_{experiment.experiment_id}"
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -252,4 +314,11 @@ def make_psth_figures(
             title=f"{experiment.name}: EMG PSTH by session ({bin_ms:g} ms bins)",
             y_label=y_label, ymax=ymax,
         ))
+        if individual:
+            for number, data in psth.groupby("session_number"):
+                n = int(data["n_animals"].max())
+                written.append(plot_psth_session(
+                    data, protocol, output_dir / f"{stem}_session{number:02d}.png",
+                    title=f"Session {number} (n = {n})", y_label=y_label, ymax=ymax,
+                ))
     return written
