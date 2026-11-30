@@ -90,6 +90,30 @@ script `EBCC_CSV.m`. Results go to `src/outputs/preprocessed/` (change with `-o`
   over-trial-limit flags
 - `preprocessing_summary.csv`: trial counts for every session
 
+### Working with sessions in Pynapple
+
+A preprocessed session can be loaded as Pynapple objects. The EMG is a
+`TsdFrame` with time within the trial (seconds) as rows and one column per
+trial. Each trial's row of the trial table is attached as metadata, and the
+analysis windows from the MATLAB script are an `IntervalSet`:
+
+```python
+from meyer_et_al.io.pynapple_io import load_preprocessed
+from meyer_et_al.protocol import load_protocol
+
+protocol = load_protocol("protocols/ebcc.yaml")
+session = load_preprocessed("src/outputs/preprocessed/R301_S01.npz", protocol)
+
+emg = session.emg                      # TsdFrame: time x trials
+good = emg[:, emg.included]            # only included trials
+cr_window = good.restrict(session.epoch("cr"))   # bins in the CR window
+session.epochs                          # baseline, startle, cr, ur
+session.events["us_onset"]              # CS/US times as Ts
+```
+
+The data files only hold each trial's 2 s window, so the time axis is time
+within a trial; there is no real time between trials.
+
 ## Tests
 
 ```bash

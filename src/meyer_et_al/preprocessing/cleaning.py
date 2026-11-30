@@ -38,6 +38,27 @@ def baseline_window(protocol: Protocol, bin_width_ms: float) -> slice:
     return slice(start_bin - 1, cs_bin - 1)
 
 
+def scoring_windows(protocol: Protocol, bin_width_ms: float) -> dict[str, tuple[int, int]]:
+    """Analysis windows of EBCC_CSV.m as (first_bin, last_bin), 1-based and inclusive.
+
+    - baseline: Trial1Start_bin .. CS1onset_bin-1
+    - startle:  CS1onset_bin .. CS1alpha_bin
+    - early:    CS1alpha_bin+1 .. CS1early_bin (left out when empty)
+    - cr:       CS1early_bin+1 .. US1onset_bin-1
+    - ur:       US1offset_bin .. US1offset_bin + round(100/binwidth)
+    """
+    timing = protocol.timing
+    b = lambda ms: ms_to_bin(ms, bin_width_ms)  # noqa: E731
+    windows = {
+        "baseline": (b(timing.baseline_start_ms), b(timing.cs_onset_ms) - 1),
+        "startle": (b(timing.cs_onset_ms), b(timing.startle_end_ms)),
+        "early": (b(timing.startle_end_ms) + 1, b(timing.early_end_ms)),
+        "cr": (b(timing.early_end_ms) + 1, b(timing.us_onset_ms) - 1),
+        "ur": (b(timing.us_offset_ms), b(timing.us_offset_ms) + b(100)),
+    }
+    return {name: (first, last) for name, (first, last) in windows.items() if first <= last}
+
+
 def screen_trials(data: np.ndarray, protocol: Protocol, bin_width_ms: float) -> pd.DataFrame:
     """Baseline statistics and screening flags for each trial (row) of ``data``.
 
