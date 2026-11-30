@@ -24,7 +24,7 @@ from meyer_et_al.visualization.plots import (
     LINE, STYLE, bin_trace, plt, zscore_trials,
 )
 
-EXCLUDED = "0.75"  # light gray for excluded trials
+EXCLUDED = "tab:red"  # red for excluded trials
 
 
 def trial_matrix(npz_path: Path, protocol: Protocol, bin_ms: float
@@ -108,7 +108,7 @@ def plot_trial_waterfall(
             axis.pane.set_visible(False)
             axis._axinfo["grid"]["linewidth"] = 0
         ax.set_title(title, loc="left")
-        note = (f"{int(included.sum())} of {n} trials included (excluded in gray); "
+        note = (f"{int(included.sum())} of {n} trials included (excluded in red); "
                 f"clipped at z = {zmax:.3g}")
         ax.text2D(0.0, 0.97, note, fontsize=8, va="top", transform=ax.transAxes)
         # 3D axes leave wide empty margins; crop them away.
