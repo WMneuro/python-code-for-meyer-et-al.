@@ -28,11 +28,12 @@ htmlcov/
 .env.*
 !.env.example
 
-# Experimental data (raw and processed), kept out of git
+# Experimental data
 data/*
 !data/.gitkeep
 src/data/*
-!src/data/.gitkeep
+!src/data/.gitkeep 
+/groups.csv
 
 # Generated outputs
 outputs/*
