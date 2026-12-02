@@ -150,6 +150,11 @@ def test_cli_trials_writes_one_waterfall_per_session(tmp_path, ebcc_csv):
     assert [p.name for p in sorted((tmp_path / "trials").iterdir())] == [
         "trials_R302_S02.png", "trials_R302_S02.svg"]
     assert main(["trials", manifest, "-i", prep, "-o", out, "--sessions", "7"]) == 1
+    assert main(["trials", manifest, "-i", prep, "-o", str(tmp_path / "full"),
+                 "--sessions", "1", "--animals", "R301", "--no-clip", "--fill"]) == 0
+    assert (tmp_path / "full" / "trials_R301_S01.png").is_file()
+    with pytest.raises(SystemExit):  # one or the other
+        main(["trials", manifest, "-i", prep, "--zmax", "5", "--no-clip"])
 
     # every trial is kept, z-scored against the included trials' baseline only
     protocol = load_protocol(REPO_PROTOCOL)
@@ -273,3 +278,99 @@ def test_psth_figures_have_letters_and_no_title(tmp_path, ebcc_csv):
     assert titles["psth_ebcc.png"] == (["A", "B"], "")
     assert titles["psth_ebcc_session02.png"] == (["A"], "")
     assert titles["psth_ebcc_session04.png"] == (["B"], "")
+
+
+def _grouped_project(tmp_path, ebcc_csv, n_trials=(4, 4, 6)):
+    rng = np.random.default_rng(8)
+    for animal, n in zip(("R301", "R302", "R303"), n_trials):
+        for session in (1, 2):
+            ebcc_csv(tmp_path / "data" / f"{animal}_Session{session}.csv",
+                     0.1 + rng.random((n, N_BINS)) * 0.05)
+    (tmp_path / "protocols").mkdir()
+    (tmp_path / "protocols" / "ebcc.yaml").write_text(REPO_PROTOCOL.read_text())
+    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data",
+                   groups={"R301": "control", "R302": "control", "R303": "treated"})
+    manifest, prep = str(tmp_path / "manifest.yaml"), str(tmp_path / "prep")
+    assert main(["preprocess", manifest, "-o", prep]) == 0
+    return manifest, prep
+
+
+def test_psth_by_group(tmp_path, ebcc_csv):
+    from meyer_et_al.visualization import plots
+
+    manifest, prep = _grouped_project(tmp_path, ebcc_csv)
+    out = tmp_path / "fig"
+    assert main(["psth", manifest, "-i", prep, "-o", str(out), "--zscore",
+                 "--by-group", "--individual"]) == 0
+    psth = pd.read_csv(out / "psth_ebcc_by_group.csv")
+    sizes = psth.groupby("group")["n_animals"].max().to_dict()
+    assert sizes == {"control": 2, "treated": 1}
+    assert (out / "psth_ebcc_by_group_session01.png").is_file()
+    legends = {}
+    real_save = plots._save
+
+    def spy(fig, output):
+        legends[output.name] = [
+            [t.get_text() for t in ax.get_legend().get_texts()] if ax.get_legend() else None
+            for ax in fig.axes if ax.get_visible()
+        ]
+        real_save(fig, output)
+
+    plots._save = spy
+    try:  # 2 sessions in 1 row: only the left panel has a legend, names only
+        assert main(["psth", manifest, "-i", prep, "-o", str(tmp_path / "legend"),
+                     "--by-group"]) == 0
+    finally:
+        plots._save = real_save
+    assert legends["psth_ebcc_by_group.png"] == [["control", "treated"], None]
+    animals = pd.read_csv(out / "psth_ebcc_by_group_animals.csv")
+    # the group means are the means of that group's animals only
+    first = animals[(animals["session_number"] == 1) & (animals["time_ms"] == -485)]
+    control = psth[(psth["group"] == "control") & (psth["session_number"] == 1)
+                   & (psth["time_ms"] == -485)]
+    assert control["mean"].item() == pytest.approx(
+        first[first["group"] == "control"]["emg"].mean())
+
+    # --group limits the animals, with or without --by-group
+    assert main(["psth", manifest, "-i", prep, "-o", str(tmp_path / "t"),
+                 "--group", "treated"]) == 0
+    only = pd.read_csv(tmp_path / "t" / "psth_ebcc_animals.csv")
+    assert set(only["animal_id"]) == {"R303"}
+    assert main(["psth", manifest, "-i", prep, "-o", str(tmp_path / "t"),
+                 "--group", "nope"]) == 1
+
+
+def test_psth_by_group_needs_groups(tmp_path, ebcc_csv, capsys):
+    ebcc_csv(tmp_path / "data" / "R301_Session1.csv", np.full((3, N_BINS), 0.1))
+    (tmp_path / "protocols").mkdir()
+    (tmp_path / "protocols" / "ebcc.yaml").write_text(REPO_PROTOCOL.read_text())
+    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data")  # no groups
+    manifest, prep = str(tmp_path / "manifest.yaml"), str(tmp_path / "prep")
+    assert main(["preprocess", manifest, "-o", prep]) == 0
+    assert main(["psth", manifest, "-i", prep, "--by-group"]) == 1
+    assert "have no group" in capsys.readouterr().err
+
+
+def test_trials_by_group(tmp_path, ebcc_csv):
+    from meyer_et_al.visualization.waterfall import group_trial_matrix
+
+    manifest, prep = _grouped_project(tmp_path, ebcc_csv)
+    out = tmp_path / "trials"
+    assert main(["trials", manifest, "-i", prep, "-o", str(out), "--by-group",
+                 "--sessions", "1"]) == 0
+    assert sorted(p.name for p in out.glob("*.png")) == [
+        "trials_control_S01.png", "trials_treated_S01.png"]
+    assert main(["trials", manifest, "-i", prep, "-o", str(tmp_path / "c"),
+                 "--group", "control", "--sessions", "2"]) == 0
+    assert sorted(p.name for p in (tmp_path / "c").glob("*.png")) == [
+        "trials_R301_S02.png", "trials_R302_S02.png"]
+
+    # trial-by-trial mean over included trials only; unequal session lengths
+    centers = np.array([0.0, 1.0])
+    a = np.array([[1.0, 1.0], [2.0, 2.0]])
+    b = np.array([[3.0, 3.0], [9.0, 9.0], [5.0, 5.0]])
+    ta = pd.DataFrame({"included": [True, True]})
+    tb = pd.DataFrame({"included": [True, False, True]})
+    _, mean, table = group_trial_matrix([(centers, a, ta), (centers, b, tb)])
+    np.testing.assert_allclose(mean[:, 0], [2.0, 2.0, 5.0])  # trial 2 ignores b's excluded 9
+    assert table["n_animals"].tolist() == [2, 1, 1]

@@ -123,7 +123,7 @@ def _psth(args: argparse.Namespace) -> int:
             manifest, args.preprocessed, args.output,
             bin_ms=args.bin_ms, baseline_subtract=args.baseline_subtract,
             zscore=args.zscore, ymax=args.ymax, sessions=args.sessions,
-            individual=args.individual,
+            individual=args.individual, by_group=args.by_group, groups=args.group,
         )
     except (ManifestError, ProtocolError, FileNotFoundError, ValueError) as exc:
         print(f"PSTH failed: {exc}", file=sys.stderr)
@@ -142,8 +142,10 @@ def _trials(args: argparse.Namespace) -> int:
         manifest = load_manifest(args.manifest)
         written = make_trial_waterfalls(
             manifest, args.preprocessed, args.output, sessions=args.sessions,
-            animals=args.animals, bin_ms=args.bin_ms, zmax=args.zmax,
-            elev=args.elev, azim=args.azim,
+            animals=args.animals, bin_ms=args.bin_ms,
+            zmax=float("inf") if args.no_clip else args.zmax,
+            elev=args.elev, azim=args.azim, by_group=args.by_group, groups=args.group,
+            fill=args.fill,
         )
     except (ManifestError, ProtocolError, FileNotFoundError, ValueError) as exc:
         print(f"Trial plot failed: {exc}", file=sys.stderr)
@@ -295,6 +297,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--individual", action="store_true",
         help="Also write one figure per session, psth_<experiment>_session<NN>.png.",
     )
+    psth.add_argument(
+        "--by-group", action="store_true",
+        help="One line per group in each panel (mean ± SEM within the group); "
+        "writes psth_<experiment>_by_group.png. Needs groups in the manifest.",
+    )
+    psth.add_argument(
+        "--group", nargs="+", default=None, metavar="NAME",
+        help="Only plot animals in these groups, e.g. --group control.",
+    )
     psth.set_defaults(func=_psth)
 
     trials = commands.add_parser(
@@ -321,10 +332,20 @@ def build_parser() -> argparse.ArgumentParser:
     trials.add_argument(
         "--bin-ms", type=float, default=10.0, help="Bin size in ms (default: 10)."
     )
-    trials.add_argument(
+    clip = trials.add_mutually_exclusive_group()
+    clip.add_argument(
         "--zmax", type=float, default=None,
         help="Clip traces at this z-score (default: 99th percentile of the "
         "session's included trials).",
+    )
+    clip.add_argument(
+        "--no-clip", action="store_true",
+        help="Draw every peak in full (the UR then sets the height).",
+    )
+    trials.add_argument(
+        "--fill", action="store_true",
+        help="Fill each trace white down to the floor, so nearer trials hide the "
+        "ones behind (default: plain lines, no fill).",
     )
     trials.add_argument(
         "--elev", type=float, default=35,
@@ -333,6 +354,15 @@ def build_parser() -> argparse.ArgumentParser:
     trials.add_argument(
         "--azim", type=float, default=-60,
         help="Viewing direction in degrees around the vertical axis (default: -60).",
+    )
+    trials.add_argument(
+        "--by-group", action="store_true",
+        help="One figure per group and session, each trial the mean across the "
+        "group's animals; writes trials_<group>_S<NN>.png. Needs groups in the manifest.",
+    )
+    trials.add_argument(
+        "--group", nargs="+", default=None, metavar="NAME",
+        help="Only plot animals in these groups, e.g. --group control.",
     )
     trials.set_defaults(func=_trials)
 

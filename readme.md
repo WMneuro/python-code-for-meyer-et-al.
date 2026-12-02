@@ -157,6 +157,14 @@ below the UR peak to see CRs), `--sessions 1 5 10` (plot only those session
 numbers), `--individual` (also write one 5 × 4 in figure per session,
 `psth_<experiment>_session<NN>.png` and `.svg`).
 
+By group (needs groups in the manifest, see `make-manifest --groups`):
+`--by-group` draws one line per group in every panel, mean ± SEM across that
+group's animals, with a legend in the left-column panels. Groups keep the same
+color everywhere (black, then red, then blue, ... in alphabetical order). It
+writes `psth_<experiment>_by_group.png`, `.svg` and `.csv` (with a `group`
+column), so the pooled figure is not overwritten. `--group control` plots only
+the animals in the named group(s), with or without `--by-group`.
+
 ### Trial-by-trial 3D waterfall
 
 Plot every trial of a session in 3D: time from CS onset across, trial number
@@ -168,12 +176,17 @@ uv run meyer trials manifest.yaml --sessions 11 --animals R301
 ```
 
 Each trial is z-scored against the session's pooled pre-CS baseline (as in
-`psth --zscore`) and binned at 10 ms. Excluded trials are outlined in light
-gray. Traces are clipped at `--zmax` (default: the 99th percentile of the
-session's included trials). `--elev` and `--azim` set the viewing angle
+`psth --zscore`) and binned at 10 ms. Each trial is a plain line with no fill underneath (add `--fill` to fill each
+trace white so nearer trials hide the ones behind); excluded trials are red. Traces are clipped at `--zmax` (default: the 99th percentile of the
+session's included trials); `--no-clip` draws every peak in full. `--elev` and `--azim` set the viewing angle
 (default 35 and -60 degrees). Writes
 `src/outputs/figures/trials/trials_<session_id>.png` and `.svg`. Other options:
 `--sessions`, `--animals`, `--bin-ms`.
+
+`--by-group` makes one waterfall per group and session number instead, where
+each trial is the mean of that trial number across the group's animals (only
+their included trials count), written as `trials_<group>_S<NN>.png`.
+`--group control` limits either mode to the animals in the named group(s).
 
 ### Inspecting single trials
 

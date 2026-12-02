@@ -5,8 +5,12 @@ the front) and z (vertical) is the EMG z-score. Each trial is z-scored against
 the session's pooled pre-CS baseline (the same normalization as
 ``meyer psth --zscore``), then averaged into time bins aligned to CS onset.
 Excluded trials (bad, pre-CS blink, past the trial limit) are outlined in
-light gray so the session's full sequence stays visible. This is a picture of
+red so the session's full sequence stays visible. This is a picture of
 the session, not a measurement: use the PSTH and scores for numbers.
+
+By group, each trace is instead the mean, at that trial number, of the
+group's animals whose trial was included; a trial number no animal kept is
+left out.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from meyer_et_al.manifest import ProjectManifest
 from meyer_et_al.preprocessing.cleaning import baseline_window
 from meyer_et_al.protocol import Protocol, load_protocol
 from meyer_et_al.visualization.plots import (
-    LINE, STYLE, bin_trace, plt, zscore_trials,
+    LINE, STYLE, bin_trace, plt, select_animals, zscore_trials,
 )
 
 EXCLUDED = "tab:red"  # red for excluded trials
@@ -46,6 +50,28 @@ def trial_matrix(npz_path: Path, protocol: Protocol, bin_ms: float
     return centers, np.vstack([values for _, values in rows]), trials
 
 
+def group_trial_matrix(matrices: list[tuple[np.ndarray, np.ndarray, pd.DataFrame]]
+                       ) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
+    """Average several animals' trial matrices trial by trial.
+
+    Only included trials count. Sessions can have different numbers of
+    trials; the result is as long as the longest. The returned table has
+    ``included`` (at least one animal kept that trial) and ``n_animals``.
+    """
+    centers = matrices[0][0]
+    n_trials = max(len(values) for _, values, _ in matrices)
+    stack = np.full((len(matrices), n_trials, centers.size), np.nan)
+    for row, (_, values, trials) in enumerate(matrices):
+        kept = trials["included"].to_numpy(dtype=bool)
+        stack[row, : len(values)][kept] = values[kept]
+    counts = np.isfinite(stack[:, :, 0]).sum(axis=0)
+    with np.errstate(invalid="ignore"):  # trial numbers no animal kept: all NaN
+        mean = np.nanmean(stack, axis=0) if counts.any() else stack[0]
+    table = pd.DataFrame({"trial": np.arange(1, n_trials + 1),
+                          "included": counts > 0, "n_animals": counts})
+    return centers, mean, table
+
+
 def plot_trial_waterfall(
     centers: np.ndarray,
     values: np.ndarray,
@@ -56,49 +82,58 @@ def plot_trial_waterfall(
     zmax: float | None = None,
     elev: float = 35,
     azim: float = -60, # Controls the viewing angle along the vertical axis 
+    fill: bool = False,
 ) -> Path:
     """Draw a session's trials as a 3D waterfall, trial 1 at the front.
 
     x is time from CS onset, y is trial number and z (vertical) is the
-    z-score. Each trial is an opaque white slice with a black outline, so
-    nearer trials hide the ones behind them. Traces are clipped at ``zmax``;
+    z-score. Each trial is a plain line (black, red if excluded) with no fill
+    underneath; with ``fill`` each trace is filled white down to the floor
+    instead, so nearer trials hide the ones behind them. Traces are clipped at ``zmax``
+    (``math.inf`` turns clipping off);
     without it, the 99th percentile of the included trials is used, so a few
     huge peaks don't flatten everything else. ``elev`` and ``azim`` set the
     viewing angle in degrees.
     """
-    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+    from mpl_toolkits.mplot3d.art3d import Line3DCollection, Poly3DCollection
 
     included = trials["included"].to_numpy(dtype=bool)
     if zmax is None:
         zmax = float(np.nanpercentile(values[included], 99))
     if not zmax > 0:
         raise ValueError("zmax must be positive.")
-    shown = np.clip(values, None, zmax)
+    clipped = np.isfinite(zmax)  # zmax = inf (--no-clip) draws every peak in full
+    shown = np.clip(values, None, zmax) if clipped else values
+    top = zmax if clipped else float(np.nanmax(values))
     floor = min(0.0, float(np.nanmin(shown)))
     n = len(values)
 
-    slices, edges = [], []
+    lines, colors = [], []
     for index in range(n):
         trace = shown[index]
         ok = np.isfinite(trace)
-        x, z = centers[ok], trace[ok]
-        slices.append([(x[0], floor), *zip(x, z), (x[-1], floor)])
-        edges.append(LINE if included[index] else EXCLUDED)
+        if not ok.any():
+            continue  # nothing to draw for this trial (group mean with no animals)
+        lines.append(np.column_stack([centers[ok], np.full(ok.sum(), index + 1), trace[ok]]))
+        colors.append(LINE if included[index] else EXCLUDED)
 
     with plt.rc_context(STYLE):
         fig = plt.figure(figsize=(8, 6.5))
         ax = fig.add_subplot(projection="3d")
-        # One collection, so matplotlib depth-sorts the slices against each other.
-        polys = [
-            [(x, number, z) for x, z in outline]
-            for number, outline in zip(range(1, n + 1), slices)
-        ]
-        ax.add_collection3d(Poly3DCollection(
-            polys, facecolors="white", edgecolors=edges, linewidths=0.6,
-        ))
+        if fill:
+            # White polygons down to the floor, in one collection so matplotlib
+            # depth-sorts them and nearer trials hide the ones behind.
+            polys = [np.vstack([[line[0, 0], line[0, 1], floor], line,
+                                [line[-1, 0], line[-1, 1], floor]]) for line in lines]
+            ax.add_collection3d(Poly3DCollection(
+                polys, facecolors="white", edgecolors=colors, linewidths=0.6,
+            ))
+        else:
+            # Plain lines, no fill underneath: the usual neuroscience waterfall.
+            ax.add_collection3d(Line3DCollection(lines, colors=colors, linewidths=0.6))
         ax.set_xlim(centers[0], centers[-1])
         ax.set_ylim(0.5, n + 0.5)
-        ax.set_zlim(floor, zmax)
+        ax.set_zlim(floor, top)
         ax.set_xlabel("Time from CS onset (ms)", labelpad=10)
         ax.set_ylabel("Trial", labelpad=10)
         ax.set_zlabel("z-score", labelpad=8)
@@ -108,9 +143,6 @@ def plot_trial_waterfall(
             axis.pane.set_visible(False)
             axis._axinfo["grid"]["linewidth"] = 0
         ax.set_title(title, loc="left")
-        note = (f"{int(included.sum())} of {n} trials included (excluded in red); "
-                f"clipped at z = {zmax:.3g}")
-        ax.text2D(0.0, 0.97, note, fontsize=8, va="top", transform=ax.transAxes)
         # 3D axes leave wide empty margins; crop them away.
         output.parent.mkdir(parents=True, exist_ok=True)
         for path, dpi in ((output, 300), (output.with_suffix(".svg"), None)):
@@ -130,17 +162,30 @@ def make_trial_waterfalls(
     zmax: float | None = None,
     elev: float = 35,
     azim: float = -60,
+    by_group: bool = False,
+    groups: list[str] | None = None,
+    fill: bool = False,
 ) -> list[Path]:
-    """Write ``trials_<session_id>.png`` and ``.svg`` for each selected session."""
+    """Write ``trials_<session_id>.png`` and ``.svg`` for each selected session.
+
+    With ``by_group``, one figure per group and session number instead,
+    ``trials_<group>_S<NN>.png``, averaging the group's animals trial by
+    trial. ``groups`` limits either mode to animals in those groups.
+    """
     if bin_ms <= 0:
         raise ValueError("bin_ms must be positive.")
     preprocessed_dir, output_dir = Path(preprocessed_dir), Path(output_dir)
     written = []
     for experiment in manifest.experiments:
         protocol = load_protocol(manifest.protocol_path(experiment))
-        for animal in experiment.animals:
-            if animals and animal.animal_id not in animals:
-                continue
+        chosen = [a for a in select_animals(experiment, groups, need_groups=by_group)
+                  if not animals or a.animal_id in animals]
+        if by_group:
+            written += _group_waterfalls(chosen, preprocessed_dir, output_dir, protocol,
+                                         sessions=sessions, bin_ms=bin_ms, zmax=zmax,
+                                         elev=elev, azim=azim, fill=fill)
+            continue
+        for animal in chosen:
             for session in animal.sessions:
                 if sessions and session.session_number not in sessions:
                     continue
@@ -151,8 +196,39 @@ def make_trial_waterfalls(
                     centers, values, trials,
                     output_dir / f"trials_{session.session_id}.png",
                     title=f"{animal.animal_id}, session {session.session_number}",
-                    zmax=zmax, elev=elev, azim=azim,
+                    zmax=zmax, elev=elev, azim=azim, fill=fill,
                 ))
     if not written:
-        raise ValueError("No sessions match the --animals/--sessions selection.")
+        raise ValueError("No sessions match the --animals/--sessions/--group selection.")
     return written
+
+
+def _group_waterfalls(animals, preprocessed_dir: Path, output_dir: Path,
+                      protocol: Protocol, *, sessions, bin_ms, zmax, elev, azim,
+                      fill=False) -> list[Path]:
+    """One trial-by-trial group-mean waterfall per group and session number."""
+    by_key: dict[tuple[str, int], list] = {}
+    for animal in animals:
+        for session in animal.sessions:
+            if sessions and session.session_number not in sessions:
+                continue
+            by_key.setdefault((animal.group, session.session_number), []).append(
+                preprocessed_dir / f"{session.session_id}.npz"
+            )
+    written = []
+    for (group, number), paths in sorted(by_key.items()):
+        centers, values, table = group_trial_matrix(
+            [trial_matrix(path, protocol, bin_ms) for path in paths]
+        )
+        written.append(plot_trial_waterfall(
+            centers, values, table,
+            output_dir / f"trials_{_safe(group)}_S{number:02d}.png",
+            title=f"{group}, session {number} (n = {len(paths)} animals)",
+            zmax=zmax, elev=elev, azim=azim, fill=fill,
+        ))
+    return written
+
+
+def _safe(name: str) -> str:
+    """A group name made safe for a file name."""
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in name)

@@ -36,7 +36,9 @@ from meyer_et_al.manifest import Experiment, ProjectManifest  # noqa: E402
 from meyer_et_al.preprocessing.cleaning import baseline_window  # noqa: E402
 from meyer_et_al.protocol import Protocol, load_protocol  # noqa: E402
 
-from meyer_et_al.visualization.style import CS_SHADE, LINE, STYLE  # noqa: E402, F401
+from meyer_et_al.visualization.style import (  # noqa: E402, F401
+    CS_SHADE, GROUP_COLORS, LINE, STYLE,
+)
 
 
 def bin_trace(trace: np.ndarray, time_ms: np.ndarray, cs_onset_ms: float, bin_ms: float
@@ -64,6 +66,44 @@ def zscore_trials(data: np.ndarray, baseline: np.ndarray, label: str) -> np.ndar
     return (data - baseline.mean()) / sd
 
 
+def select_animals(experiment: Experiment, groups: list[str] | None = None,
+                   *, need_groups: bool = False) -> list:
+    """The experiment's animals, limited to ``groups`` when given.
+
+    With ``need_groups`` (plotting by group) every selected animal must have
+    a group in the manifest.
+    """
+    animals = list(experiment.animals)
+    if groups:
+        known = {a.group for a in animals if a.group}
+        unknown = sorted(set(groups) - known)
+        if unknown:
+            raise ValueError(
+                f"No animals in group(s) {', '.join(unknown)}; the manifest has "
+                f"{', '.join(sorted(known)) or 'no groups'}."
+            )
+        animals = [a for a in animals if a.group in groups]
+    if need_groups or groups:
+        missing = [a.animal_id for a in animals if not a.group]
+        if missing:
+            raise ValueError(
+                f"Animal(s) {', '.join(missing)} have no group. Rebuild the manifest "
+                "with `meyer make-manifest ... --groups groups.csv --force`."
+            )
+    return animals
+
+
+def group_colors(groups) -> dict[str, str]:
+    """A fixed color per group name, so a group keeps its color in every panel."""
+    names = sorted(set(groups))
+    if len(names) > len(GROUP_COLORS):
+        raise ValueError(
+            f"{len(names)} groups is more than the {len(GROUP_COLORS)} colors available; "
+            "use --group to plot fewer at a time."
+        )
+    return dict(zip(names, GROUP_COLORS))
+
+
 def animal_traces(
     manifest: ProjectManifest,
     experiment: Experiment,
@@ -72,12 +112,16 @@ def animal_traces(
     bin_ms: float,
     baseline_subtract: bool,
     zscore: bool = False,
+    animals: list | None = None,
 ) -> pd.DataFrame:
-    """One binned mean trace per animal and session (long format)."""
+    """One binned mean trace per animal and session (long format).
+
+    ``animals`` limits it to those animals (default: all in the experiment).
+    """
     if baseline_subtract and zscore:
         raise ValueError("Choose either baseline subtraction or z-scoring, not both.")
     rows = []
-    for animal in experiment.animals:
+    for animal in experiment.animals if animals is None else animals:
         for session in animal.sessions:
             data, bin_width_ms, trials = load_preprocessed_arrays(
                 preprocessed_dir / f"{session.session_id}.npz"
@@ -99,6 +143,7 @@ def animal_traces(
             )
             rows.append(pd.DataFrame({
                 "animal_id": animal.animal_id,
+                "group": animal.group or "",
                 "session_number": session.session_number,
                 "n_trials": int(included.sum()),
                 "time_ms": centers,
@@ -109,16 +154,21 @@ def animal_traces(
     return pd.concat(rows, ignore_index=True)
 
 
-def psth_by_session(traces: pd.DataFrame) -> pd.DataFrame:
-    """Mean and SEM across animals for each session number and time bin."""
+def psth_by_session(traces: pd.DataFrame, by_group: bool = False) -> pd.DataFrame:
+    """Mean and SEM across animals for each session number and time bin.
+
+    With ``by_group`` they are taken within each group separately, and the
+    result has a ``group`` column.
+    """
     def summarize(group: pd.DataFrame) -> pd.Series:
         values = group["emg"].to_numpy()
         n = values.size
         sem = values.std(ddof=1) / math.sqrt(n) if n > 1 else math.nan
         return pd.Series({"mean": values.mean(), "sem": sem, "n_animals": n})
 
+    keys = ["session_number", "group", "time_ms"] if by_group else ["session_number", "time_ms"]
     return (
-        traces.groupby(["session_number", "time_ms"])[["emg"]]
+        traces.groupby(keys)[["emg"]]
         .apply(summarize)
         .reset_index()
         .astype({"n_animals": int})
@@ -142,13 +192,22 @@ def _event_times(protocol: Protocol) -> tuple[float, float, float]:
     return 0.0, us_onset, us_onset  # the CS window runs from CS onset to US onset
 
 
-def _draw_panel(ax, data: pd.DataFrame, protocol: Protocol) -> int:
-    """Draw one session's mean ± SEM with the CS fill and US line; return n animals."""
+def _draw_panel(ax, data: pd.DataFrame, protocol: Protocol,
+                colors: dict[str, str] | None = None) -> int:
+    """Draw one session's mean ± SEM with the CS fill and US line; return n animals.
+
+    With ``colors`` (plotting by group) each group is its own line and band,
+    labelled with the group name for the legend.
+    """
     cs_start, cs_end, us_onset = _event_times(protocol)
-    t, mean, sem = data["time_ms"], data["mean"], data["sem"]
     ax.axvspan(cs_start, cs_end, color=CS_SHADE, linewidth=0, zorder=0)
-    plot_sem_band(ax, t, mean, sem, LINE)
-    ax.plot(t, mean, color=LINE, linewidth=2, zorder=2)
+    lines = data.groupby("group") if colors else [(None, data)]
+    for group, part in lines:
+        color = colors[group] if colors else LINE
+        t, mean, sem = part["time_ms"], part["mean"], part["sem"]
+        plot_sem_band(ax, t, mean, sem, color)
+        ax.plot(t, mean, color=color, linewidth=2, zorder=2,
+                label=group if colors else None)
     ax.axvline(us_onset, color="black", linestyle="--", linewidth=1, zorder=3)
     return int(data["n_animals"].max())
 
@@ -188,6 +247,7 @@ def plot_psth_by_session(
     y_label: str,
     ncols: int = 4,
     ymax: float | None = None,
+    colors: dict[str, str] | None = None,
 ) -> Path:
     """Small multiples: one panel per session number, shared axes.
 
@@ -206,9 +266,11 @@ def plot_psth_by_session(
         # Each panel is labelled with a bold letter (A, B, ...) for use as a
         # figure; the "panel" column of the CSV says which session each one is.
         for index, (ax, number) in enumerate(zip(axes.flat, sessions)):
-            _draw_panel(ax, psth[psth["session_number"] == number], protocol)
+            _draw_panel(ax, psth[psth["session_number"] == number], protocol, colors)
             ax.set_title(panel_letter(index), loc="left", pad=TITLE_PAD,
                          fontweight="bold", fontsize=14)
+            if colors and index % ncols == 0:  # legend on the left-column panels only
+                ax.legend(loc="upper left", frameon=False, fontsize=9)
 
         for ax in axes.flat[len(sessions):]:
             ax.set_visible(False)
@@ -233,6 +295,7 @@ def plot_psth_session(
     letter: str,
     y_label: str,
     ymax: float | None = None,
+    colors: dict[str, str] | None = None,
 ) -> Path:
     """One session's PSTH on its own axes (5 x 4 in, like plot_lifetime_simple.py).
 
@@ -241,8 +304,10 @@ def plot_psth_session(
     """
     with plt.rc_context(STYLE):
         fig, ax = plt.subplots(figsize=(5, 4))
-        _draw_panel(ax, data, protocol)
+        _draw_panel(ax, data, protocol, colors)
         ax.set_title(letter, loc="left", pad=TITLE_PAD, fontweight="bold", fontsize=14)
+        if colors:
+            ax.legend(loc="upper left", frameon=False)
         ax.set_xlabel("Time from CS onset (ms)")
         ax.set_ylabel(y_label)
         if ymax is not None:
@@ -272,6 +337,8 @@ def make_psth_figures(
     ymax: float | None = None,
     sessions: list[int] | None = None,
     individual: bool = False,
+    by_group: bool = False,
+    groups: list[str] | None = None,
 ) -> list[Path]:
     """Write ``psth_<experiment>.png`` and ``psth_<experiment>.csv`` per experiment.
 
@@ -279,6 +346,9 @@ def make_psth_figures(
     n_animals); ``psth_<experiment>_animals.csv`` holds each animal's trace.
     ``sessions`` limits the plot to those session numbers. With ``individual``
     each session also gets its own figure, ``psth_<experiment>_session<NN>.png``.
+    With ``by_group`` each panel has one line per group (mean ± SEM across that
+    group's animals) and the files are named ``psth_<experiment>_by_group...``.
+    ``groups`` limits the plot to animals in those groups.
     """
     if bin_ms <= 0:
         raise ValueError("bin_ms must be positive.")
@@ -286,9 +356,10 @@ def make_psth_figures(
     written = []
     for experiment in manifest.experiments:
         protocol = load_protocol(manifest.protocol_path(experiment))
+        animals = select_animals(experiment, groups, need_groups=by_group)
         traces = animal_traces(
             manifest, experiment, protocol, preprocessed_dir, bin_ms, baseline_subtract,
-            zscore,
+            zscore, animals=animals,
         )
         if sessions:
             missing = sorted(set(sessions) - set(traces["session_number"]))
@@ -297,11 +368,12 @@ def make_psth_figures(
                     f"Experiment {experiment.experiment_id} has no session(s) {missing}."
                 )
             traces = traces[traces["session_number"].isin(sessions)]
-        psth = psth_by_session(traces)
+        psth = psth_by_session(traces, by_group=by_group)
+        colors = group_colors(psth["group"]) if by_group else None
         order = {number: panel_letter(i)
                  for i, number in enumerate(sorted(psth["session_number"].unique()))}
         psth.insert(0, "panel", psth["session_number"].map(order))
-        stem = f"psth_{experiment.experiment_id}"
+        stem = f"psth_{experiment.experiment_id}" + ("_by_group" if by_group else "")
         output_dir.mkdir(parents=True, exist_ok=True)
         traces.to_csv(output_dir / f"{stem}_animals.csv", index=False)
         psth.to_csv(output_dir / f"{stem}.csv", index=False)
@@ -313,12 +385,12 @@ def make_psth_figures(
             y_label = "EMG"
         written.append(plot_psth_by_session(
             psth, protocol, output_dir / f"{stem}.png",
-            y_label=y_label, ymax=ymax,
+            y_label=y_label, ymax=ymax, colors=colors,
         ))
         if individual:
             for number, data in psth.groupby("session_number"):
                 written.append(plot_psth_session(
                     data, protocol, output_dir / f"{stem}_session{number:02d}.png",
-                    letter=order[number], y_label=y_label, ymax=ymax,
+                    letter=order[number], y_label=y_label, ymax=ymax, colors=colors,
                 ))
     return written

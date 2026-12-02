@@ -3,6 +3,9 @@
 # Plot style, matching the lab's plot_lifetime_simple.py.
 LINE = "black"
 CS_SHADE = "0.95"  # light gray fill over the CS window
+# Group colors, in the order groups are listed (sorted by name). The first two
+# match plot_lifetime_simple.py (black, then red).
+GROUP_COLORS = ("black", "tab:red", "tab:blue", "tab:green", "tab:purple", "tab:orange")
 STYLE = {
     "font.family": "sans-serif",
     "font.size": 12,
