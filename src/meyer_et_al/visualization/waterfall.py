@@ -4,6 +4,7 @@ x is time from CS onset (ms), y is trial number in session order (trial 1 at
 the front) and z (vertical) is the EMG z-score. Each trial is z-scored against
 the session's pooled pre-CS baseline (the same normalization as
 ``meyer psth --zscore``), then averaged into time bins aligned to CS onset.
+With ``raw`` the signal is plotted as recorded (0-5) instead of z-scored.
 Excluded trials (bad, pre-CS blink, past the trial limit) are outlined in
 red so the session's full sequence stays visible. This is a picture of
 the session, not a measurement: use the PSTH and scores for numbers.
@@ -31,19 +32,22 @@ from meyer_et_al.visualization.plots import (
 EXCLUDED = "tab:red"  # red for excluded trials
 
 
-def trial_matrix(npz_path: Path, protocol: Protocol, bin_ms: float
-                 ) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
-    """Binned z-scored trace of every trial in one session.
+def trial_matrix(npz_path: Path, protocol: Protocol, bin_ms: float, *,
+                 raw: bool = False) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
+    """Binned z-scored (or, with ``raw``, unnormalized) trace of every trial.
 
     Returns (bin centers in ms from CS onset, trials x bins array, trial table).
     The baseline mean and SD come from the included trials only.
     """
     data, bin_width_ms, trials = load_preprocessed_arrays(npz_path)
-    included = trials["included"].to_numpy(dtype=bool)
-    if not included.any():
-        raise ValueError(f"{npz_path.stem}: no included trials to set the baseline.")
-    window = baseline_window(protocol, bin_width_ms)
-    z = zscore_trials(data, data[included][:, window], npz_path.stem)
+    if raw:
+        z = data
+    else:
+        included = trials["included"].to_numpy(dtype=bool)
+        if not included.any():
+            raise ValueError(f"{npz_path.stem}: no included trials to set the baseline.")
+        window = baseline_window(protocol, bin_width_ms)
+        z = zscore_trials(data, data[included][:, window], npz_path.stem)
     time_ms = np.arange(1, data.shape[1] + 1) * bin_width_ms
     rows = [bin_trace(trial, time_ms, protocol.timing.cs_onset_ms, bin_ms) for trial in z]
     centers = rows[0][0]
@@ -83,11 +87,12 @@ def plot_trial_waterfall(
     elev: float = 35,
     azim: float = -60, # Controls the viewing angle along the vertical axis 
     fill: bool = False,
+    z_label: str = "z-score",
 ) -> Path:
     """Draw a session's trials as a 3D waterfall, trial 1 at the front.
 
     x is time from CS onset, y is trial number and z (vertical) is the
-    z-score. Each trial is a plain line (black, red if excluded) with no fill
+    z-score (``z_label``). Each trial is a plain line (black, red if excluded) with no fill
     underneath; with ``fill`` each trace is filled white down to the floor
     instead, so nearer trials hide the ones behind them. Traces are clipped at ``zmax``
     (``math.inf`` turns clipping off);
@@ -136,7 +141,7 @@ def plot_trial_waterfall(
         ax.set_zlim(floor, top)
         ax.set_xlabel("Time from CS onset (ms)", labelpad=10)
         ax.set_ylabel("Trial", labelpad=10)
-        ax.set_zlabel("z-score", labelpad=8)
+        ax.set_zlabel(z_label, labelpad=8)
         ax.set_box_aspect((2.0, 1.6, 0.9), zoom=1.1)
         ax.view_init(elev=elev, azim=azim)
         for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
@@ -165,12 +170,14 @@ def make_trial_waterfalls(
     by_group: bool = False,
     groups: list[str] | None = None,
     fill: bool = False,
+    raw: bool = False,
 ) -> list[Path]:
     """Write ``trials_<session_id>.png`` and ``.svg`` for each selected session.
 
     With ``by_group``, one figure per group and session number instead,
     ``trials_<group>_S<NN>.png``, averaging the group's animals trial by
-    trial. ``groups`` limits either mode to animals in those groups.
+    trial. ``groups`` limits either mode to animals in those groups. With
+    ``raw`` the signal is not z-scored and file names end in ``_raw``.
     """
     if bin_ms <= 0:
         raise ValueError("bin_ms must be positive.")
@@ -183,20 +190,21 @@ def make_trial_waterfalls(
         if by_group:
             written += _group_waterfalls(chosen, preprocessed_dir, output_dir, protocol,
                                          sessions=sessions, bin_ms=bin_ms, zmax=zmax,
-                                         elev=elev, azim=azim, fill=fill)
+                                         elev=elev, azim=azim, fill=fill, raw=raw)
             continue
         for animal in chosen:
             for session in animal.sessions:
                 if sessions and session.session_number not in sessions:
                     continue
                 centers, values, trials = trial_matrix(
-                    preprocessed_dir / f"{session.session_id}.npz", protocol, bin_ms
+                    preprocessed_dir / f"{session.session_id}.npz", protocol, bin_ms,
+                    raw=raw,
                 )
                 written.append(plot_trial_waterfall(
                     centers, values, trials,
-                    output_dir / f"trials_{session.session_id}.png",
+                    output_dir / f"trials_{session.session_id}{_suffix(raw)}.png",
                     title=f"{animal.animal_id}, session {session.session_number}",
-                    zmax=zmax, elev=elev, azim=azim, fill=fill,
+                    zmax=zmax, elev=elev, azim=azim, fill=fill, z_label=_z_label(raw),
                 ))
     if not written:
         raise ValueError("No sessions match the --animals/--sessions/--group selection.")
@@ -205,7 +213,7 @@ def make_trial_waterfalls(
 
 def _group_waterfalls(animals, preprocessed_dir: Path, output_dir: Path,
                       protocol: Protocol, *, sessions, bin_ms, zmax, elev, azim,
-                      fill=False) -> list[Path]:
+                      fill=False, raw=False) -> list[Path]:
     """One trial-by-trial group-mean waterfall per group and session number."""
     by_key: dict[tuple[str, int], list] = {}
     for animal in animals:
@@ -218,13 +226,13 @@ def _group_waterfalls(animals, preprocessed_dir: Path, output_dir: Path,
     written = []
     for (group, number), paths in sorted(by_key.items()):
         centers, values, table = group_trial_matrix(
-            [trial_matrix(path, protocol, bin_ms) for path in paths]
+            [trial_matrix(path, protocol, bin_ms, raw=raw) for path in paths]
         )
         written.append(plot_trial_waterfall(
             centers, values, table,
-            output_dir / f"trials_{_safe(group)}_S{number:02d}.png",
+            output_dir / f"trials_{_safe(group)}_S{number:02d}{_suffix(raw)}.png",
             title=f"{group}, session {number} (n = {len(paths)} animals)",
-            zmax=zmax, elev=elev, azim=azim, fill=fill,
+            zmax=zmax, elev=elev, azim=azim, fill=fill, z_label=_z_label(raw),
         ))
     return written
 
@@ -232,3 +240,12 @@ def _group_waterfalls(animals, preprocessed_dir: Path, output_dir: Path,
 def _safe(name: str) -> str:
     """A group name made safe for a file name."""
     return "".join(c if c.isalnum() or c in "-_" else "_" for c in name)
+
+
+def _suffix(raw: bool) -> str:
+    """File-name ending, so raw figures don't overwrite z-scored ones."""
+    return "_raw" if raw else ""
+
+
+def _z_label(raw: bool) -> str:
+    return "EMG Activity (Arbitrary Units)" if raw else "z-score"

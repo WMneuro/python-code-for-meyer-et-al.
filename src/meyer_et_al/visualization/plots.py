@@ -382,7 +382,7 @@ def make_psth_figures(
         elif baseline_subtract:
             y_label = "EMG − baseline"
         else:
-            y_label = "EMG"
+            y_label = "EMG Activity (Arbitrary Units)"
         written.append(plot_psth_by_session(
             psth, protocol, output_dir / f"{stem}.png",
             y_label=y_label, ymax=ymax, colors=colors,

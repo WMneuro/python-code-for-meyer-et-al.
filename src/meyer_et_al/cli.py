@@ -145,7 +145,7 @@ def _trials(args: argparse.Namespace) -> int:
             animals=args.animals, bin_ms=args.bin_ms,
             zmax=float("inf") if args.no_clip else args.zmax,
             elev=args.elev, azim=args.azim, by_group=args.by_group, groups=args.group,
-            fill=args.fill,
+            fill=args.fill, raw=args.raw,
         )
     except (ManifestError, ProtocolError, FileNotFoundError, ValueError) as exc:
         print(f"Trial plot failed: {exc}", file=sys.stderr)
@@ -310,7 +310,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     trials = commands.add_parser(
         "trials",
-        help="Plot every trial of a session as a 3D z-scored waterfall, trial 1 in front.",
+        help="Plot every trial of a session as a 3D waterfall (z-scored, or --raw), "
+        "trial 1 in front.",
     )
     trials.add_argument("manifest", help="Path to the manifest YAML file.")
     trials.add_argument(
@@ -335,12 +336,17 @@ def build_parser() -> argparse.ArgumentParser:
     clip = trials.add_mutually_exclusive_group()
     clip.add_argument(
         "--zmax", type=float, default=None,
-        help="Clip traces at this z-score (default: 99th percentile of the "
-        "session's included trials).",
+        help="Clip traces at this height, in z-score (or signal units with --raw) "
+        "(default: 99th percentile of the session's included trials).",
     )
     clip.add_argument(
         "--no-clip", action="store_true",
         help="Draw every peak in full (the UR then sets the height).",
+    )
+    trials.add_argument(
+        "--raw", action="store_true",
+        help="Plot the signal as recorded (0-5) instead of z-scoring it; "
+        "writes trials_<session_id>_raw.png.",
     )
     trials.add_argument(
         "--fill", action="store_true",

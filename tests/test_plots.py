@@ -365,6 +365,15 @@ def test_trials_by_group(tmp_path, ebcc_csv):
     assert sorted(p.name for p in (tmp_path / "c").glob("*.png")) == [
         "trials_R301_S02.png", "trials_R302_S02.png"]
 
+    # --raw plots the recorded signal and writes separate files
+    assert main(["trials", manifest, "-i", prep, "-o", str(out), "--by-group",
+                 "--sessions", "1", "--raw"]) == 0
+    assert sorted(p.name for p in out.glob("*_raw.png")) == [
+        "trials_control_S01_raw.png", "trials_treated_S01_raw.png"]
+    assert main(["trials", manifest, "-i", prep, "-o", str(out), "--animals", "R301",
+                 "--sessions", "1", "--raw", "--no-clip"]) == 0
+    assert (out / "trials_R301_S01_raw.png").exists()
+
     # trial-by-trial mean over included trials only; unequal session lengths
     centers = np.array([0.0, 1.0])
     a = np.array([[1.0, 1.0], [2.0, 2.0]])
