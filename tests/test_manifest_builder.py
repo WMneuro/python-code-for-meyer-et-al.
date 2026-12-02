@@ -85,3 +85,50 @@ def test_cli_make_manifest(project, capsys):
     assert "2 animal(s), 4 session(s), 5 file(s)" in printed
     assert "notes.csv" in printed
     assert main(["validate", str(out), "--check-files"]) == 0
+
+
+def test_groups_written_to_manifest(project, capsys):
+    groups = project / "groups.csv"
+    # Excel adds a byte-order mark and often stray spaces; R999 has no data
+    groups.write_text("﻿animal_id, group\nR301, control\nR305,treated\n\nR999,treated\n",
+                      encoding="utf-8")
+    output = project / "manifest.yaml"
+    assert main(["make-manifest", str(project / "data"), "-o", str(output),
+                 "--groups", str(groups)]) == 0
+    printed = capsys.readouterr().out
+    assert "Groups: control (1), treated (1)" in printed
+    assert "R999" in printed  # listed but has no data: reported, not an error
+
+    animals = {a.animal_id: a.group for a in load_manifest(output).experiments[0].animals}
+    assert animals == {"R301": "control", "R305": "treated"}
+
+
+def test_groups_must_cover_every_animal(project, capsys):
+    groups = project / "groups.csv"
+    groups.write_text("animal_id,group\nR301,control\n")
+    assert main(["make-manifest", str(project / "data"), "-o",
+                 str(project / "manifest.yaml"), "--groups", str(groups)]) == 1
+    assert "No group given for animal(s): R305" in capsys.readouterr().err
+    assert not (project / "manifest.yaml").exists()
+
+
+@pytest.mark.parametrize("text, message", [
+    ("animal,group\nR301,a\n", "needs columns animal_id and group"),
+    ("animal_id,group\nR301,a\nR301,b\n", "listed twice"),
+    ("animal_id,group\nR301,\n", "both required"),
+    ("animal_id,group\n", "lists no animals"),
+])
+def test_bad_group_files(tmp_path, text, message):
+    from meyer_et_al.manifest_builder import load_groups
+
+    path = tmp_path / "groups.csv"
+    path.write_text(text)
+    with pytest.raises(ManifestError, match=message):
+        load_groups(path)
+
+
+def test_manifest_without_groups_still_loads(project):
+    output = project / "manifest.yaml"
+    write_manifest(output, project / "data")
+    assert "group" not in output.read_text()
+    assert all(a.group is None for a in load_manifest(output).experiments[0].animals)

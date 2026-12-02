@@ -219,6 +219,7 @@ def score_manifest(
                     {
                         "experiment_id": experiment.experiment_id,
                         "animal_id": animal.animal_id,
+                        "group": animal.group or "",
                         "session_id": session.session_id,
                         "session_number": session.session_number,
                         **summarize_session(scores, protocol),

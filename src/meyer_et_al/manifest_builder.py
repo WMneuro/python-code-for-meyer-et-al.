@@ -8,12 +8,14 @@ Each data file name is matched against a regular expression with named groups:
   e.g. ``B`` in ``R305_Session1B.csv``
 
 Files that share an animal and session number become one session with
-several files. The result is an ordinary manifest YAML file that can be
+several files. An optional CSV with columns ``animal_id`` and ``group`` gives
+each animal its experimental group. The result is an ordinary manifest YAML file that can be
 checked and edited by hand afterwards.
 """
 
 from __future__ import annotations
 
+import csv
 import os
 import re
 from dataclasses import dataclass
@@ -85,6 +87,37 @@ def scan_data_folder(
     return ScanResult(files=files, skipped=skipped)
 
 
+def load_groups(path: str | Path) -> dict[str, str]:
+    """Read an animal -> group table: a CSV with columns animal_id and group."""
+    path = Path(path).expanduser()
+    if not path.is_file():
+        raise ManifestError(f"Group file {path} not found.")
+    with path.open(encoding="utf-8-sig", newline="") as stream:  # -sig: Excel's BOM
+        reader = csv.DictReader(stream)
+        columns = {name.strip() for name in reader.fieldnames or ()}
+        if not {"animal_id", "group"} <= columns:
+            raise ManifestError(
+                f"{path} needs columns animal_id and group; it has {sorted(columns)}."
+            )
+        groups: dict[str, str] = {}
+        for line, row in enumerate(reader, start=2):
+            row = {key.strip(): (value or "").strip() for key, value in row.items() if key}
+            animal, group = row["animal_id"], row["group"]
+            if not animal and not group:
+                continue  # blank line
+            if not animal or not group:
+                raise ManifestError(f"{path} line {line}: animal_id and group are both required.")
+            if animal in groups and groups[animal] != group:
+                raise ManifestError(
+                    f"{path} line {line}: {animal} is listed twice with different groups "
+                    f"({groups[animal]}, {group})."
+                )
+            groups[animal] = group
+    if not groups:
+        raise ManifestError(f"{path} lists no animals.")
+    return groups
+
+
 def _natural_key(text: str) -> list[Any]:
     """Sort key so that R2 comes before R10."""
     return [int(chunk) if chunk.isdigit() else chunk for chunk in re.split(r"(\d+)", text)]
@@ -100,10 +133,19 @@ def build_manifest_dict(
     experiment_name: str,
     protocol_config: Path,
     role: str,
+    groups: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Group scanned files into animals and sessions, as manifest data."""
+    """Group scanned files into animals and sessions, as manifest data.
+
+    With ``groups``, every animal must have a group; animals missing from it
+    are an error, so none is left out of a group comparison by accident.
+    """
     if not scanned:
         raise ManifestError("No data files matched the filename pattern.")
+    if groups is not None:
+        missing = sorted({item.animal for item in scanned} - set(groups), key=_natural_key)
+        if missing:
+            raise ManifestError(f"No group given for animal(s): {', '.join(missing)}.")
 
     grouped: dict[str, dict[int, list[ScannedFile]]] = {}
     for item in scanned:
@@ -141,7 +183,11 @@ def build_manifest_dict(
                     "files": files,
                 }
             )
-        animals.append({"animal_id": animal_id, "sessions": sessions})
+        animal: dict[str, Any] = {"animal_id": animal_id}
+        if groups is not None:
+            animal["group"] = groups[animal_id]
+        animal["sessions"] = sessions
+        animals.append(animal)
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -180,6 +226,7 @@ def write_manifest(
     protocol: str | Path = "protocols/ebcc.yaml",
     role: str = "emg",
     overwrite: bool = False,
+    groups: dict[str, str] | None = None,
 ) -> ScanResult:
     """Scan ``data_dir`` and write a manifest YAML file to ``output``.
 
@@ -209,6 +256,7 @@ def write_manifest(
         experiment_name=experiment_name,
         protocol_config=Path(protocol),
         role=role,
+        groups=groups,
     )
 
     # Validate with the same rules used when loading.

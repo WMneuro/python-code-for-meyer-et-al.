@@ -11,7 +11,7 @@ from pathlib import Path
 
 from meyer_et_al.manifest import ManifestError, load_manifest
 from meyer_et_al.io.readers import ReaderError
-from meyer_et_al.manifest_builder import DEFAULT_PATTERN, write_manifest
+from meyer_et_al.manifest_builder import DEFAULT_PATTERN, load_groups, write_manifest
 from meyer_et_al.protocol import ProtocolError, load_protocol
 
 
@@ -34,6 +34,7 @@ def _validate(args: argparse.Namespace) -> int:
 def _make_manifest(args: argparse.Namespace) -> int:
     """Scan a data folder and write a manifest file."""
     try:
+        groups = load_groups(args.groups) if args.groups else None
         result = write_manifest(
             args.output,
             args.data_dir,
@@ -46,6 +47,7 @@ def _make_manifest(args: argparse.Namespace) -> int:
             protocol=args.protocol,
             role=args.role,
             overwrite=args.force,
+            groups=groups,
         )
     except ManifestError as exc:
         print(f"Could not make manifest: {exc}", file=sys.stderr)
@@ -57,6 +59,15 @@ def _make_manifest(args: argparse.Namespace) -> int:
         f"Wrote {args.output}: {len(animals)} animal(s), {len(sessions)} "
         f"session(s), {len(result.files)} file(s)."
     )
+    if groups is not None:
+        counts: dict[str, int] = {}
+        for animal in animals:
+            counts[groups[animal]] = counts.get(groups[animal], 0) + 1
+        print("Groups: " + ", ".join(f"{g} ({n})" for g, n in sorted(counts.items())))
+        unused = sorted(set(groups) - animals)
+        if unused:
+            print(f"Note: {args.groups} lists animal(s) with no data files: "
+                  f"{', '.join(unused)}")
     if result.skipped:
         print(f"Skipped {len(result.skipped)} file(s) whose names did not match:")
         for path in result.skipped:
@@ -214,6 +225,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Protocol file, relative to the manifest's folder.",
     )
     make.add_argument("--role", default="emg", help="Role given to every file (default: emg).")
+    make.add_argument(
+        "--groups", default=None, metavar="CSV",
+        help="CSV with columns animal_id and group; every animal must be listed.",
+    )
     make.set_defaults(func=_make_manifest)
 
     prep = commands.add_parser(

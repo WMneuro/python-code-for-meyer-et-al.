@@ -136,7 +136,7 @@ def test_cli_score(tmp_path, ebcc_csv, protocol):
     ebcc_csv(tmp_path / "data" / "R301_Session1.csv", data)
     (tmp_path / "protocols").mkdir()
     (tmp_path / "protocols" / "ebcc.yaml").write_text(REPO_PROTOCOL.read_text())
-    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data")
+    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data", groups={"R301": "control"})
 
     manifest = str(tmp_path / "manifest.yaml")
     prep, out = str(tmp_path / "prep"), str(tmp_path / "scores")
@@ -145,6 +145,7 @@ def test_cli_score(tmp_path, ebcc_csv, protocol):
     assert main(["score", manifest, "-i", prep, "-o", out]) == 0
 
     sessions = pd.read_csv(tmp_path / "scores" / "session_scores.csv")
+    assert sessions.loc[0, "group"] == "control"
     assert sessions.loc[0, "n_cr"] == 1 and sessions.loc[0, "pct_cr"] == pytest.approx(100 / 3)
     trials = pd.read_csv(tmp_path / "scores" / "R301_S01_trial_scores.csv")
     assert trials["category"].tolist() == [1, 0, 0]

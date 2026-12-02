@@ -63,6 +63,27 @@ add `--force`. For differently named files, pass `--pattern` with a regular
 expression that has named groups `animal`, `session` and optionally `part`.
 Run `uv run meyer make-manifest --help` for all options.
 
+To record each animal's experimental group, make a CSV with columns
+`animal_id` and `group`:
+
+```
+animal_id,group
+R301,control
+R302,treated
+```
+
+and pass it when building the manifest:
+
+```bash
+uv run meyer make-manifest src/data -o manifest.yaml --groups groups.csv --force
+```
+
+Every animal with data must be in the file (it stops and names any that are
+missing). The group is written to each animal in the manifest (`group:`) and
+appears as the `group` column of `session_scores.csv`. Keep the CSV and re-run
+`make-manifest` rather than editing groups in the manifest by hand, since
+rebuilding replaces the manifest.
+
 Check that a manifest is valid:
 
 ```bash

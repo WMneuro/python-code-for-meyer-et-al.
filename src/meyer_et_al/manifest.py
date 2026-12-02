@@ -137,6 +137,7 @@ class Animal:
     animal_id: str
     sessions: tuple[Session, ...]
     metadata: dict[str, Any] = field(default_factory=dict)
+    group: str | None = None  # experimental group, e.g. "control"; optional
 
 
 @dataclass(frozen=True)
@@ -281,10 +282,12 @@ def _parse_animal(raw: Any, location: str) -> Animal:
             f"Session numbers must be unique within {location}."
         )
 
+    group = item.get("group")
     return Animal(
         animal_id=_string(item.get("animal_id"), f"{location}.animal_id"),
         sessions=sessions,
         metadata=_metadata(item.get("metadata"), f"{location}.metadata"),
+        group=None if group is None else _string(str(group), f"{location}.group"),
     )
 
 
