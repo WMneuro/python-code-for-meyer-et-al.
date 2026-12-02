@@ -167,6 +167,16 @@ def _label_events(ax, protocol: Protocol) -> None:
             transform=label_at, clip_on=False)
 
 
+def panel_letter(index: int) -> str:
+    """Figure panel label for the panel at ``index``: A, B, ... Z, AA, AB, ..."""
+    letters = ""
+    index += 1
+    while index:
+        index, remainder = divmod(index - 1, 26)
+        letters = chr(ord("A") + remainder) + letters
+    return letters
+
+
 TITLE_PAD = 18  # points between a panel title and the axes, room for CS/US labels
 
 
@@ -175,7 +185,6 @@ def plot_psth_by_session(
     protocol: Protocol,
     output: Path,
     *,
-    title: str,
     y_label: str,
     ncols: int = 4,
     ymax: float | None = None,
@@ -194,9 +203,12 @@ def plot_psth_by_session(
             nrows, ncols, figsize=(4.0 * ncols, 3.4 * nrows), sharex=True, sharey=True,
             squeeze=False,
         )
-        for ax, number in zip(axes.flat, sessions):
-            n = _draw_panel(ax, psth[psth["session_number"] == number], protocol)
-            ax.set_title(f"Session {number} (n = {n})", loc="left", pad=TITLE_PAD)
+        # Each panel is labelled with a bold letter (A, B, ...) for use as a
+        # figure; the "panel" column of the CSV says which session each one is.
+        for index, (ax, number) in enumerate(zip(axes.flat, sessions)):
+            _draw_panel(ax, psth[psth["session_number"] == number], protocol)
+            ax.set_title(panel_letter(index), loc="left", pad=TITLE_PAD,
+                         fontweight="bold", fontsize=14)
 
         for ax in axes.flat[len(sessions):]:
             ax.set_visible(False)
@@ -208,7 +220,6 @@ def plot_psth_by_session(
             axes.flat[0].set_ylim(top=ymax)
         _label_events(axes.flat[0], protocol)  # once, on the first panel
 
-        fig.suptitle(title, x=0.01, ha="left", fontsize=14)
         fig.tight_layout()
         _save(fig, output)
     return output
@@ -219,15 +230,19 @@ def plot_psth_session(
     protocol: Protocol,
     output: Path,
     *,
-    title: str,
+    letter: str,
     y_label: str,
     ymax: float | None = None,
 ) -> Path:
-    """One session's PSTH on its own axes (5 x 4 in, like plot_lifetime_simple.py)."""
+    """One session's PSTH on its own axes (5 x 4 in, like plot_lifetime_simple.py).
+
+    Labelled with the session's bold panel letter, the same one it has in the
+    grid figure.
+    """
     with plt.rc_context(STYLE):
         fig, ax = plt.subplots(figsize=(5, 4))
         _draw_panel(ax, data, protocol)
-        ax.set_title(title, loc="left", pad=TITLE_PAD)
+        ax.set_title(letter, loc="left", pad=TITLE_PAD, fontweight="bold", fontsize=14)
         ax.set_xlabel("Time from CS onset (ms)")
         ax.set_ylabel(y_label)
         if ymax is not None:
@@ -283,6 +298,9 @@ def make_psth_figures(
                 )
             traces = traces[traces["session_number"].isin(sessions)]
         psth = psth_by_session(traces)
+        order = {number: panel_letter(i)
+                 for i, number in enumerate(sorted(psth["session_number"].unique()))}
+        psth.insert(0, "panel", psth["session_number"].map(order))
         stem = f"psth_{experiment.experiment_id}"
         output_dir.mkdir(parents=True, exist_ok=True)
         traces.to_csv(output_dir / f"{stem}_animals.csv", index=False)
@@ -295,14 +313,12 @@ def make_psth_figures(
             y_label = "EMG"
         written.append(plot_psth_by_session(
             psth, protocol, output_dir / f"{stem}.png",
-            title=f"{experiment.name}: EMG PSTH by session ({bin_ms:g} ms bins)",
             y_label=y_label, ymax=ymax,
         ))
         if individual:
             for number, data in psth.groupby("session_number"):
-                n = int(data["n_animals"].max())
                 written.append(plot_psth_session(
                     data, protocol, output_dir / f"{stem}_session{number:02d}.png",
-                    title=f"Session {number} (n = {n})", y_label=y_label, ymax=ymax,
+                    letter=order[number], y_label=y_label, ymax=ymax,
                 ))
     return written

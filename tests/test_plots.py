@@ -120,6 +120,8 @@ def test_cli_psth_individual_sessions(tmp_path, ebcc_csv):
     assert not (fig / "psth_ebcc_session02.png").exists()
     psth = pd.read_csv(fig / "psth_ebcc.csv")
     assert sorted(psth["session_number"].unique()) == [1, 3]
+    # panels are lettered in session order; the CSV maps letter to session
+    assert psth.groupby("panel")["session_number"].first().to_dict() == {"A": 1, "B": 3}
     # asking for a session that isn't in the manifest is an error, not an empty plot
     assert main(["psth", manifest, "-i", prep, "-o", out, "--sessions", "9"]) == 1
 
@@ -227,3 +229,47 @@ def test_cli_view_reports_unknown_session_and_headless(tmp_path, ebcc_csv, capsy
     # tests run on the Agg backend, so the window can't open: a clear message, no crash
     assert main(["view", manifest, "R301_S01", "-i", prep]) == 1
     assert "non-interactive" in capsys.readouterr().err
+
+
+def test_panel_letters():
+    from meyer_et_al.visualization.plots import panel_letter
+
+    assert [panel_letter(i) for i in (0, 1, 25, 26, 27)] == ["A", "B", "Z", "AA", "AB"]
+
+
+def test_psth_figures_have_letters_and_no_title(tmp_path, ebcc_csv):
+    import matplotlib.pyplot as plt
+
+    from meyer_et_al.manifest import load_manifest
+    from meyer_et_al.visualization import plots
+
+    rng = np.random.default_rng(7)
+    for session in (2, 4):
+        ebcc_csv(tmp_path / "data" / f"R301_Session{session}.csv",
+                 rng.random((4, N_BINS)) * 0.2)
+    (tmp_path / "protocols").mkdir()
+    (tmp_path / "protocols" / "ebcc.yaml").write_text(REPO_PROTOCOL.read_text())
+    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data")
+    assert main(["preprocess", str(tmp_path / "manifest.yaml"), "-o",
+                 str(tmp_path / "prep")]) == 0
+
+    titles = {}
+    real_save = plots._save
+
+    def spy(fig, output):
+        titles[output.name] = (
+            [ax.get_title(loc="left") for ax in fig.axes if ax.get_visible()],
+            fig._suptitle.get_text() if fig._suptitle else "",
+        )
+        real_save(fig, output)
+
+    plots._save = spy
+    try:
+        plots.make_psth_figures(load_manifest(tmp_path / "manifest.yaml"),
+                                tmp_path / "prep", tmp_path / "fig", individual=True)
+    finally:
+        plots._save = real_save
+        plt.close("all")
+    assert titles["psth_ebcc.png"] == (["A", "B"], "")
+    assert titles["psth_ebcc_session02.png"] == (["A"], "")
+    assert titles["psth_ebcc_session04.png"] == (["B"], "")

@@ -125,6 +125,10 @@ and the panel shows the mean ± SEM across animals. The shaded area is the CS wi
 marks US onset. Writes `src/outputs/figures/psth_<experiment>.png` and `.svg`,
 the plotted values as
 `psth_<experiment>.csv`, and each animal's trace as `psth_<experiment>_animals.csv`.
+Panels are labelled with bold letters (A, B, C, ...) in session order and the
+figure has no overall title, so it can go straight into a paper; the `panel`
+column of the CSV says which session each letter is. `--individual` figures use
+the same letter as their panel in the grid.
 Options: `--bin-ms 20`, `--baseline-subtract` (subtract each trial's pre-CS
 baseline first), `--zscore` (z-score each animal's session against its pre-CS
 baseline, pooled across the session's included trials), `--ymax 1.5` (zoom in
