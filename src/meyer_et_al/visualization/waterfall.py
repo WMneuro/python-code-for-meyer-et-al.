@@ -55,7 +55,7 @@ def plot_trial_waterfall(
     title: str,
     zmax: float | None = None,
     elev: float = 35,
-    azim: float = -60,
+    azim: float = -60, # Controls the viewing angle along the vertical axis 
 ) -> Path:
     """Draw a session's trials as a 3D waterfall, trial 1 at the front.
 

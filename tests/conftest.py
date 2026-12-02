@@ -1,3 +1,7 @@
+import matplotlib
+
+matplotlib.use("Agg")  # tests never open windows, even on a desktop
+
 from pathlib import Path
 
 import numpy as np

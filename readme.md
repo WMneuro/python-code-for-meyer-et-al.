@@ -150,6 +150,25 @@ session's included trials). `--elev` and `--azim` set the viewing angle
 `src/outputs/figures/trials/trials_<session_id>.png` and `.svg`. Other options:
 `--sessions`, `--animals`, `--bin-ms`.
 
+### Inspecting single trials
+
+Step through one session's trials in a window, with the scoring overlays from
+the MATLAB script's trial plot (nothing is saved):
+
+```
+uv run meyer view manifest.yaml R303_S10
+uv run meyer view manifest.yaml R303_S10 --only cr --trial 40
+```
+
+The plot shows the raw trace (y axis 0-5, as in MATLAB), the CR threshold
+(red, baseline mean + 0.5) across the CS-US interval, the bad-trial and pre-CS
+blink criteria across the baseline window, CR onset and peak markers, and the
+trial's scores and exclusion reasons. Keys: right/left or n/p for next and
+previous, up/down for ±10, home/end for first and last; the Prev/Next
+buttons step one trial. `--only` limits the trials to `included`, `cr`,
+`no-cr`, `excluded`, `bad` or `pre-cs-blink`. Needs a desktop session (the
+window uses matplotlib's default interactive backend).
+
 ### Working with sessions in Pynapple
 
 A preprocessed session can be loaded as Pynapple objects. The EMG is a

@@ -36,23 +36,7 @@ from meyer_et_al.manifest import Experiment, ProjectManifest  # noqa: E402
 from meyer_et_al.preprocessing.cleaning import baseline_window  # noqa: E402
 from meyer_et_al.protocol import Protocol, load_protocol  # noqa: E402
 
-# Plot style, matching the lab's plot_lifetime_simple.py.
-LINE = "black"
-CS_SHADE = "0.93"  # light gray fill over the CS window
-STYLE = {
-    "font.family": "sans-serif",
-    "font.size": 12,
-    "axes.labelsize": 12,
-    "axes.titlesize": 12,
-    "xtick.labelsize": 11,
-    "ytick.labelsize": 11,
-    "axes.labelcolor": "black",
-    "axes.edgecolor": "black",
-    "xtick.color": "black",
-    "ytick.color": "black",
-    "axes.spines.top": False,
-    "axes.spines.right": False,
-}
+from meyer_et_al.visualization.style import CS_SHADE, LINE, STYLE  # noqa: E402, F401
 
 
 def bin_trace(trace: np.ndarray, time_ms: np.ndarray, cs_onset_ms: float, bin_ms: float

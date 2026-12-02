@@ -161,3 +161,69 @@ def test_cli_trials_writes_one_waterfall_per_session(tmp_path, ebcc_csv):
     _, expected = bin_trace(z, np.arange(1, N_BINS + 1) * BIN_WIDTH, 500, 10)
     np.testing.assert_allclose(values[2], expected)
     assert load_manifest(tmp_path / "manifest.yaml")  # manifest untouched
+
+
+def _viewer_setup(tmp_path, ebcc_csv):
+    from meyer_et_al.protocol import load_protocol
+    from meyer_et_al.visualization.viewer import load_session_trials
+
+    data = np.full((6, N_BINS), 0.1)
+    time_ms = np.arange(1, N_BINS + 1) * BIN_WIDTH
+    data[1, (time_ms > 700) & (time_ms < 900)] = 1.5  # a CR in trial 2
+    data[3, (time_ms > 300) & (time_ms < 400)] = 0.9  # pre-CS blink in trial 4
+    ebcc_csv(tmp_path / "data" / "R301_Session1.csv", data)
+    (tmp_path / "protocols").mkdir()
+    (tmp_path / "protocols" / "ebcc.yaml").write_text(REPO_PROTOCOL.read_text())
+    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data")
+    assert main(["preprocess", str(tmp_path / "manifest.yaml"), "-o",
+                 str(tmp_path / "prep")]) == 0
+    protocol = load_protocol(REPO_PROTOCOL)
+    return load_session_trials(tmp_path / "prep" / "R301_S01.npz", protocol), protocol
+
+
+def test_viewer_steps_through_filtered_trials(tmp_path, ebcc_csv):
+    from types import SimpleNamespace
+
+    import matplotlib.pyplot as plt
+
+    from meyer_et_al.visualization.viewer import TrialViewer, describe, select_trials
+
+    session, protocol = _viewer_setup(tmp_path, ebcc_csv)
+    scores = session.scores
+    assert list(select_trials(scores, "cr")) == [1]
+    assert list(select_trials(scores, "pre-cs-blink")) == [3]
+    assert list(select_trials(scores, "excluded")) == [3]
+    assert describe(scores.iloc[1]) == "CR"
+    assert describe(scores.iloc[3]).startswith("excluded")
+    with pytest.raises(ValueError, match="Unknown filter"):
+        select_trials(scores, "nope")
+
+    viewer = TrialViewer(session, protocol, start_trial=2)
+    assert viewer.position == 1
+    assert "trial 2 (2 of 6)" in viewer.fig._suptitle.get_text()
+    # the CR onset and peak markers are drawn on a CR trial
+    assert any(line.get_label() == "CR onset" for line in viewer.ax.lines)
+    for key, expected in (("right", 2), ("up", 5), ("left", 4), ("home", 0), ("end", 5)):
+        viewer.on_key(SimpleNamespace(key=key))
+        assert viewer.position == expected
+    viewer.next_button._observers.process("clicked", None)
+    assert viewer.position == 5  # already the last trial: stays put
+    viewer.prev_button._observers.process("clicked", None)
+    assert viewer.position == 4
+    plt.close(viewer.fig)
+
+    included = TrialViewer(session, protocol, which="included")
+    assert included.rows.size == 5
+    plt.close(included.fig)
+    with pytest.raises(ValueError, match="not in"):
+        TrialViewer(session, protocol, which="cr", start_trial=3)
+
+
+def test_cli_view_reports_unknown_session_and_headless(tmp_path, ebcc_csv, capsys):
+    _viewer_setup(tmp_path, ebcc_csv)
+    manifest, prep = str(tmp_path / "manifest.yaml"), str(tmp_path / "prep")
+    assert main(["view", manifest, "R999_S01", "-i", prep]) == 1
+    assert "No session 'R999_S01'" in capsys.readouterr().err
+    # tests run on the Agg backend, so the window can't open: a clear message, no crash
+    assert main(["view", manifest, "R301_S01", "-i", prep]) == 1
+    assert "non-interactive" in capsys.readouterr().err

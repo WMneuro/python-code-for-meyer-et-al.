@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from meyer_et_al.manifest import ManifestError, load_manifest
 from meyer_et_al.io.readers import ReaderError
 from meyer_et_al.manifest_builder import DEFAULT_PATTERN, write_manifest
-from meyer_et_al.protocol import ProtocolError
+from meyer_et_al.protocol import ProtocolError, load_protocol
 
 
 def _validate(args: argparse.Namespace) -> int:
@@ -138,6 +139,38 @@ def _trials(args: argparse.Namespace) -> int:
         return 1
     for path in written:
         print(f"Wrote {path} and {path.with_suffix('.svg').name}")
+    return 0
+
+
+def _view(args: argparse.Namespace) -> int:
+    """Open the interactive single-trial viewer on one session."""
+    from meyer_et_al.visualization.viewer import view_session
+
+    try:
+        manifest = load_manifest(args.manifest)
+        found = [
+            (experiment, session)
+            for experiment in manifest.experiments
+            for animal in experiment.animals
+            for session in animal.sessions
+            if session.session_id == args.session
+        ]
+        if not found:
+            known = [s.session_id for e in manifest.experiments for a in e.animals
+                     for s in a.sessions]
+            raise ValueError(
+                f"No session {args.session!r} in the manifest (e.g. {', '.join(known[:3])})."
+            )
+        experiment, session = found[0]
+        protocol = load_protocol(manifest.protocol_path(experiment))
+        view_session(
+            Path(args.preprocessed) / f"{session.session_id}.npz", protocol,
+            which=args.only, start_trial=args.trial, ymax=args.ymax,
+        )
+    except (ManifestError, ProtocolError, FileNotFoundError, ValueError,
+            RuntimeError) as exc:
+        print(f"Viewer failed: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -287,6 +320,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Viewing direction in degrees around the vertical axis (default: -60).",
     )
     trials.set_defaults(func=_trials)
+
+    view = commands.add_parser(
+        "view",
+        help="Step through one session's trials in a window (nothing is saved).",
+    )
+    view.add_argument("manifest", help="Path to the manifest YAML file.")
+    view.add_argument("session", help="Session id from the manifest, e.g. R301_S05.")
+    view.add_argument(
+        "-i", "--preprocessed", default="src/outputs/preprocessed",
+        help="Folder with preprocess results (default: src/outputs/preprocessed).",
+    )
+    view.add_argument("--trial", type=int, default=None, help="Trial number to open on.")
+    view.add_argument(
+        "--only", default="all", metavar="WHICH",
+        help="Step through only these trials: all, included, cr, no-cr, excluded, "
+        "bad or pre-cs-blink (default: all).",
+    )
+    view.add_argument(
+        "--ymax", type=float, default=5.0,
+        help="Top of the y axis (default: 5, the recording's full range).",
+    )
+    view.set_defaults(func=_view)
 
     return parser
 
