@@ -2,7 +2,7 @@
 
 # Plot style, matching the lab's plot_lifetime_simple.py.
 LINE = "black"
-CS_SHADE = "0.93"  # light gray fill over the CS window
+CS_SHADE = "0.95"  # light gray fill over the CS window
 STYLE = {
     "font.family": "sans-serif",
     "font.size": 12,
