@@ -1,4 +1,5 @@
-# Example project manifest. Copy this file and edit it for your data.
+# Example project manifest, showing every field. For real data, generate one
+# with `uv run meyer make-manifest src/data -o manifest.yaml` instead.
 # Paths are relative: data.root and protocol.config are relative to this
 # file's folder, and each file path is relative to data.root.
 
@@ -20,34 +21,37 @@ experiments:
   - experiment_id: ebcc
     name: Eyeblink conditioning
     protocol:
-      config: ../protocols/ebcc.yaml   # placeholder; no protocol file exists yet
+      config: ../protocols/ebcc.yaml
     animals:
       - animal_id: R301
+        group: female            # optional; make-manifest --groups fills it in
         sessions:
-          - session_id: R301_S1
+          - session_id: R301_S01
             session_number: 1
             files:
-              - file_id: R301_S1
+              - file_id: R301_Session1
                 path: R301_Session1.csv
                 role: emg
-          - session_id: R301_S2
+          - session_id: R301_S02
             session_number: 2
             files:
-              - file_id: R301_S2
+              - file_id: R301_Session2
                 path: R301_Session2.csv
                 role: emg
       - animal_id: R305
+        group: male
         sessions:
           # Session 1 was recorded in two parts, so it lists two files.
-          - session_id: R305_S1
+          # Part B is appended to part A as one continuous session.
+          - session_id: R305_S01
             session_number: 1
             files:
-              - file_id: R305_S1A
+              - file_id: R305_Session1
                 path: R305_Session1.csv
                 role: emg
                 metadata:
                   part: A
-              - file_id: R305_S1B
+              - file_id: R305_Session1B
                 path: R305_Session1B.csv
                 role: emg
                 metadata:

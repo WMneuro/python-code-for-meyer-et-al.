@@ -21,6 +21,7 @@ def test_example_manifest_loads():
     manifest = load_manifest(EXAMPLE)
     assert manifest.schema_version == "1.0"
     assert [a.animal_id for a in manifest.experiments[0].animals] == ["R301", "R305"]
+    assert [a.group for a in manifest.experiments[0].animals] == ["female", "male"]
     split_session = manifest.experiments[0].animals[1].sessions[0]
     assert len(split_session.files) == 2
     assert len(list(manifest.iter_files())) == 4

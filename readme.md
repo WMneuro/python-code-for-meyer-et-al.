@@ -1,238 +1,172 @@
-# Meyer et al. Python Codebase
+# Meyer et al. Eyeblink Conditioning Analysis
 
-Python codebase for organizing, processing, analyzing, and visualizing experimental data associated with Meyer et al.
+Python tools for screening, scoring, and visualizing eyelid EMG recordings during
+delay eyeblink conditioning in rats (Meyer et al.). The package reproduces the
+lab's legacy MATLAB analysis `EBCC_CSV_Amir4_05.m` and adds figures for following
+learning across sessions and within a session.
 
-The goal is to convert existing MATLAB analysis workflows into a modular Python package with a command-line interface (CLI). A manifest file is used to organize experimental datasets and specify file locations.
+The pipeline screens trials for pre-CS blinks and noisy baselines, scores
+CRs and URs on every CS-US trial, summarizes each session (% CRs, CR amplitude, onset 
+and peak latency, UR amplitude), plots session-by-session PSTHs by animal or experimental group, and
+shows every trial of a session as a 3D waterfall. CR/UR scoring matches the
+MATLAB script's output on the same data.
 
-## Project Goals
+## Quickstart
 
-- Convert existing lab MATLAB analysis scripts into Python.
-- Provide a command-line interface for running analysis workflows.
-- Generate analyses, figures, and results.
+### 1. Install Python
 
-## Technologies
+Install Python 3.12 from [python.org](https://www.python.org/downloads/). On
+Windows, select **Add python.exe to PATH** on the installer's first screen. Open
+a new PowerShell window and verify:
 
-- **Python 3.12**
-- **NumPy**
-- **Pandas**
-- **Matplotlib**
-- **Pynapple**
-- **PyYAML**
-
-## Project Structure
-
-```text
-.
-├── src/
-│   ├── meyer_et_al/     # the Python package
-│   ├── data/            # raw data (not tracked by git)
-│   └── outputs/         # generated results (not tracked by git)
-├── tests/               # pytest tests
-├── examples/            # example manifest
-├── docs/
-├── pyproject.toml
-└── uv.lock
+```powershell
+python --version
 ```
 
-*The project structure is under development.*
+It should report `Python 3.12.x`.
 
-## Setup
+### 2. Save the repository locally
 
-This project uses [uv](https://docs.astral.sh/uv/) for Python environment and dependency management.
+Clone the repository with GitHub Desktop or from the command line:
 
-Clone the repository and install the package and its dependencies:
-
-```bash
+```powershell
 git clone https://github.com/WMneuro/python-code-for-meyer-et-al.
-cd python-code-for-meyer-et-al.
-uv sync
 ```
 
-## Usage
+Keep it in a folder that is not synchronized by OneDrive or Dropbox. Put the
+recording CSVs in `src/data/`.
 
-Create a manifest by scanning the data folder:
+### 3. Install the package
 
-```bash
-uv run meyer make-manifest src/data -o manifest.yaml
+From PowerShell in the repository root:
+
+```powershell
+python -m pip install uv
+uv sync --frozen
+uv run meyer --help
 ```
 
-It groups files by animal and session using their names (for example
-`R301_Session1.csv`, or `R305_Session1B.csv` for the second part of a session)
-and lists any files it skipped. It won't replace an existing manifest unless you
-add `--force`. For differently named files, pass `--pattern` with a regular
-expression that has named groups `animal`, `session` and optionally `part`.
-Run `uv run meyer make-manifest --help` for all options.
+### 4. Describe the dataset
 
-To record each animal's experimental group, make a CSV with columns
-`animal_id` and `group`:
+The manifest lists which recording files belong to which animal and session. It
+is built by scanning the data folder:
 
+```powershell
+uv run meyer make-manifest src/data -o manifest.yaml --groups groups.csv
 ```
+
+Files are matched by name, such as `R301_Session1.csv`, or
+`R305_Session1B.csv` for the second file of a session recorded in two parts.
+`groups.csv` assigns each animal to an experimental group and is optional:
+
+```csv
 animal_id,group
-R301,control
-R302,treated
+RXXX, group 1
+RXXX, group 2
 ```
 
-and pass it when building the manifest:
+### 5. Run the analysis
 
-```bash
-uv run meyer make-manifest src/data -o manifest.yaml --groups groups.csv --force
-```
-
-Every animal with data must be in the file (it stops and names any that are
-missing). The group is written to each animal in the manifest (`group:`) and
-appears as the `group` column of `session_scores.csv`. Keep the CSV and re-run
-`make-manifest` rather than editing groups in the manifest by hand, since
-rebuilding replaces the manifest.
-
-Check that a manifest is valid:
-
-```bash
-uv run meyer validate examples/manifest.example.yaml
-```
-
-Add `--check-files` to also confirm that every data file it lists exists.
-
-Preprocess every session in a manifest:
-
-```bash
+```powershell
 uv run meyer preprocess manifest.yaml
-```
-
-This reads each session's CSV files (a session recorded in parts, such as
-Session1 + Session1B, is appended into one continuous session, and trials after
-`session.max_trials` in the protocol, currently 100, are excluded), then screens every trial using the pre-CS baseline
-window and thresholds in `protocols/ebcc.yaml`, which come from the MATLAB
-script `EBCC_CSV.m`. Results go to `src/outputs/preprocessed/` (change with `-o`):
-
-- `<session_id>.npz`: the trial data (trials x bins), bin times in ms, trial
-  numbers and which trials are included
-- `<session_id>_trials.csv`: one row per trial with its source file, baseline
-  mean and max, CR threshold, and the pre-CS blink, bad-trial and
-  over-trial-limit flags
-- `preprocessing_summary.csv`: trial counts for every session
-
-Score CRs and URs for every session (run `preprocess` first):
-
-```bash
 uv run meyer score manifest.yaml
+uv run meyer psth manifest.yaml --zscore (without zcore, it will use arbitrary units)
 ```
 
-This ports the CS-US scoring of `EBCC_CSV.m`. For each included trial it finds
-a startle, an early CR and a CR (signal reaching baseline mean + 0.5 in that
-window), the CR onset, peak latency and amplitude, and the UR amplitude after
-the US. Results go to `src/outputs/scores/` (change with `-o`; read preprocessed
-files from another folder with `-i`):
+This screens every trial, scores CRs and URs, and draws one PSTH panel per
+session number. Results are written to `src/outputs/` (not tracked by git).
 
-- `<session_id>_trial_scores.csv`: one row per trial, with its category
-  (1 = CR, 0 = no CR, -1 = rejected for a pre-CS blink) and scores
-- `session_scores.csv`: one row per session with % CRs, CR magnitude and
-  amplitude, CR onset and peak (mean and SD), UR amplitude, % early CRs,
-  % startle, % pre-CS blinks and the 15-bin CR onset histogram, as in the
-  script's `summary.tsv`
+## What each step does
 
-Differences from the script: % pre-CS blinks is divided by the number of trials
-in the session, and values with nothing to average (such as CR onset in a
-session with no CRs) are left empty instead of 0.
+| Step | Command | What it does | Output |
+| --- | --- | --- | --- |
+| Describe data | `meyer make-manifest` | Lists every animal, session, and file; attaches groups | `manifest.yaml` |
+| Check data | `meyer validate` | Checks the manifest; `--check-files` confirms every file exists | report |
+| Screen trials | `meyer preprocess` | Joins split sessions, keeps the first 100 trials, flags pre-CS blinks and noisy baselines | `src/outputs/preprocessed/` |
+| Score | `meyer score` | Per trial: CR, early CR, startle, CR onset, peak latency, amplitude, UR amplitude. Per session: the same summary as the MATLAB `summary.tsv` | `src/outputs/scores/` |
+| Session PSTHs | `meyer psth` | Mean ± SEM EMG across animals, one panel per session number | `src/outputs/figures/` |
+| Trial waterfall | `meyer trials` | Every trial of a session in 3D, to see CRs emerge across a session | `src/outputs/figures/trials/` |
+| Inspect trials | `meyer view` | Steps through one session's trials with the scoring criteria drawn on | a window, nothing saved |
 
-Plot EMG PSTHs grouped by session number (run `preprocess` first):
+Every command takes `--help`. Trial timing (baseline 200–500 ms, CS at 500 ms,
+US at 975–1040 ms) and scoring thresholds (CR = signal at least 0.5 above the baseline mean) 
+are set in [`protocols/ebcc.yaml`](protocols/ebcc.yaml).
 
-```bash
-uv run meyer psth manifest.yaml
-```
+### Scoring
 
-One panel per session number (all Session 1s, all Session 2s, ...). Each
-animal's included trials are averaged, binned (10 ms bins aligned to CS onset),
-and the panel shows the mean ± SEM across animals. The shaded area is the CS window (CS onset to US onset) and the dashed line
-marks US onset. Writes `src/outputs/figures/psth_<experiment>.png` and `.svg`,
-the plotted values as
-`psth_<experiment>.csv`, and each animal's trace as `psth_<experiment>_animals.csv`.
-Panels are labelled with bold letters (A, B, C, ...) in session order and the
-figure has no overall title, so it can go straight into a paper; the `panel`
-column of the CSV says which session each letter is. `--individual` figures use
-the same letter as their panel in the grid.
-Options: `--bin-ms 20`, `--baseline-subtract` (subtract each trial's pre-CS
-baseline first), `--zscore` (z-score each animal's session against its pre-CS
-baseline, pooled across the session's included trials), `--ymax 1.5` (zoom in
-below the UR peak to see CRs), `--sessions 1 5 10` (plot only those session
-numbers), `--individual` (also write one 5 × 4 in figure per session,
-`psth_<experiment>_session<NN>.png` and `.svg`).
+`session_scores.csv` has one row per session with % CRs, CR magnitude and
+amplitude, CR onset and peak latency (mean and SD), UR amplitude, % early CRs,
+% startle, % pre-CS blinks, and the CR onset histogram, plus each animal's group. 
+`<session>_trial_scores.csv` has the same measures for every trial, with
+its category (1 = CR, 0 = no CR, -1 = rejected for a pre-CS blink).
 
-By group (needs groups in the manifest, see `make-manifest --groups`):
-`--by-group` draws one line per group in every panel, mean ± SEM across that
-group's animals, with a legend in the left-column panels. Groups keep the same
-color everywhere (black, then red, then blue, ... in alphabetical order). It
-writes `psth_<experiment>_by_group.png`, `.svg` and `.csv` (with a `group`
-column), so the pooled figure is not overwritten. `--group control` plots only
-the animals in the named group(s), with or without `--by-group`.
+Two choices differ from the legacy MATLAB script: (1) %pre-CS blinks is divided by the
+number of trials in the session rather than 100, (2) measures with nothing to average (such as CR onset in a session without CRs) 
+are left empty instead of reported as 0.
 
-### Trial-by-trial 3D waterfall
+### Figures
 
-Plot every trial of a session in 3D: time from CS onset across, trial number
-receding into the page (trial 1 at the front), z-score up. It is meant for
-seeing how responses change across a session, not for measurement:
+- **PSTHs.** Panels are labelled A, B, C, … with no overall title. The CSV saved beside each figure gives the plotted values and which
+  session each letter is. `--zscore` expresses the EMG relative to each animal's pre-CS baseline, `--ymax` zooms in below the UR to show CRs, `--by-group`
+  draws one line per group, `--group` keeps only the named group(s), 
+  and `--individual` also saves each session as its own figure.
 
-```
-uv run meyer trials manifest.yaml --sessions 11 --animals R301
-```
+-**Trial waterfalls.** Trial 1 is in front and later trials recede, so CRs can be seen appearing as the animal learns. 
+  Excluded trials are red. `--by-group` averages each trial number across a group's animals, `--fill` hides trials
+  behind nearer ones, and `--no-clip` shows UR peaks in full.
 
-Each trial is z-scored against the session's pooled pre-CS baseline (as in
-`psth --zscore`) and binned at 10 ms. Each trial is a plain line with no fill underneath (add `--fill` to fill each
-trace white so nearer trials hide the ones behind); excluded trials are red. Traces are clipped at `--zmax` (default: the 99th percentile of the
-session's included trials); `--no-clip` draws every peak in full. `--elev` and `--azim` set the viewing angle
-(default 35 and -60 degrees). Writes
-`src/outputs/figures/trials/trials_<session_id>.png` and `.svg`. Other options:
-`--sessions`, `--animals`, `--bin-ms`.
+- **Trial viewer.** An interactive window for checking how individual trials
+  were scored. Arrow keys or the Prev/Next buttons move between trials, and `--only` limits it to CR, no-CR, or excluded trials.
 
-`--by-group` makes one waterfall per group and session number instead, where
-each trial is the mean of that trial number across the group's animals (only
-their included trials count), written as `trials_<group>_S<NN>.png`.
-`--group control` limits either mode to the animals in the named group(s).
 
-### Inspecting single trials
+### Working in Python
 
-Step through one session's trials in a window, with the scoring overlays from
-the MATLAB script's trial plot (nothing is saved):
-
-```
-uv run meyer view manifest.yaml R303_S10
-uv run meyer view manifest.yaml R303_S10 --only cr --trial 40
-```
-
-The plot shows the raw trace (y axis 0-5, as in MATLAB), the CR threshold
-(red, baseline mean + 0.5) across the CS-US interval, the bad-trial and pre-CS
-blink criteria across the baseline window, CR onset and peak markers, and the
-trial's scores and exclusion reasons. Keys: right/left or n/p for next and
-previous, up/down for ±10, home/end for first and last; the Prev/Next
-buttons step one trial. `--only` limits the trials to `included`, `cr`,
-`no-cr`, `excluded`, `bad` or `pre-cs-blink`. Needs a desktop session (the
-window uses matplotlib's default interactive backend).
-
-### Working with sessions in Pynapple
-
-A preprocessed session can be loaded as Pynapple objects. The EMG is a
-`TsdFrame` with time within the trial (seconds) as rows and one column per
-trial. Each trial's row of the trial table is attached as metadata, and the
-analysis windows from the MATLAB script are an `IntervalSet`:
+Preprocessed sessions load as [Pynapple](https://pynapple.org) objects for
+custom analyses:
 
 ```python
 from meyer_et_al.io.pynapple_io import load_preprocessed
 from meyer_et_al.protocol import load_protocol
 
-protocol = load_protocol("protocols/ebcc.yaml")
-session = load_preprocessed("src/outputs/preprocessed/R301_S01.npz", protocol)
-
-emg = session.emg                      # TsdFrame: time x trials
-good = emg[:, emg.included]            # only included trials
-cr_window = good.restrict(session.epoch("cr"))   # bins in the CR window
-session.epochs                          # baseline, startle, cr, ur
-session.events["us_onset"]              # CS/US times as Ts
+session = load_preprocessed("src/outputs/preprocessed/R301_S01.npz",
+                            load_protocol("protocols/ebcc.yaml"))
+emg = session.emg                                 # time x trials
+cr_window = emg[:, emg.included].restrict(session.epoch("cr"))
 ```
 
-The data files only hold each trial's 2 s window, so the time axis is time
-within a trial; there is no real time between trials.
+## Repository structure
 
-## Tests
+```text
+python-code-for-meyer-et-al./
+├── src/
+│   ├── meyer_et_al/        the analysis package and `meyer` command
+│   ├── data/               raw recordings (ignored by git)
+│   └── outputs/            generated results and figures (ignored by git)
+├── protocols/ebcc.yaml     trial timing and scoring thresholds
+├── manifest.yaml           which files belong to which animal and session
+├── groups.csv              animal-to-group table (ignored by git)
+├── examples/               example manifest with every field
+├── docs/                   pipeline and manifest guides
+├── tests/                  tests, including a line-by-line MATLAB port for parity
+├── pyproject.toml          package and dependency configuration
+└── uv.lock                 reproducible dependency lock
+```
 
-```bash
+## Documentation
+
+| Guide | Contents |
+| --- | --- |
+| [Pipeline](docs/architecture.md) | Each analysis step, how it maps to the MATLAB script, and the deliberate differences |
+| [Manifest format](docs/manifest-format.md) | Manifest fields, the groups file, and file-name patterns |
+| [Example manifest](examples/manifest.example.yaml) | A small manifest showing every field |
+
+## Development
+
+Run the tests with:
+
+```powershell
 uv run pytest
 ```
+
+The scoring tests compare the package against a direct, loop-by-loop translation of the MATLAB script (`tests/matlab_reference.py`). GitHub Actions
+runs the tests on every push. Analysis parameters live in `protocols/ebcc.yaml` and are choices carried over from the lab's MATLAB analysis, not fixed properties of the data.
