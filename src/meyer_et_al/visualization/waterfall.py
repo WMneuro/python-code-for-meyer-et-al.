@@ -6,7 +6,9 @@ the session's pooled pre-CS baseline (the same normalization as
 ``meyer psth --zscore``), then averaged into time bins aligned to CS onset.
 With ``raw`` the signal is plotted as recorded (0-5) instead of z-scored.
 Excluded trials (bad, pre-CS blink, past the trial limit) are outlined in
-red so the session's full sequence stays visible. This is a picture of
+red so the session's full sequence stays visible. With ``cr_only`` the
+time axis is cut to the protocol's CR window (end of the early period to US
+onset, as in scoring), so the UR is left out and the CRs set the height. This is a picture of
 the session, not a measurement: use the PSTH and scores for numbers.
 
 By group, each trace is instead the mean, at that trial number, of the
@@ -33,11 +35,13 @@ EXCLUDED = "tab:red"  # red for excluded trials
 
 
 def trial_matrix(npz_path: Path, protocol: Protocol, bin_ms: float, *,
-                 raw: bool = False) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
+                 raw: bool = False, cr_only: bool = False,
+                 ) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
     """Binned z-scored (or, with ``raw``, unnormalized) trace of every trial.
 
     Returns (bin centers in ms from CS onset, trials x bins array, trial table).
-    The baseline mean and SD come from the included trials only.
+    The baseline mean and SD come from the included trials only. With
+    ``cr_only`` only the bins that lie wholly inside the CR window are kept.
     """
     data, bin_width_ms, trials = load_preprocessed_arrays(npz_path)
     if raw:
@@ -51,7 +55,25 @@ def trial_matrix(npz_path: Path, protocol: Protocol, bin_ms: float, *,
     time_ms = np.arange(1, data.shape[1] + 1) * bin_width_ms
     rows = [bin_trace(trial, time_ms, protocol.timing.cs_onset_ms, bin_ms) for trial in z]
     centers = rows[0][0]
-    return centers, np.vstack([values for _, values in rows]), trials
+    values = np.vstack([values for _, values in rows])
+    if cr_only:
+        start, end = cr_window_ms(protocol)
+        keep = (centers - bin_ms / 2 >= start - 1e-9) & (centers + bin_ms / 2 <= end + 1e-9)
+        if not keep.any():
+            raise ValueError(f"--bin-ms {bin_ms:g} is wider than the CR window.")
+        centers, values = centers[keep], values[:, keep]
+    return centers, values, trials
+
+
+def cr_window_ms(protocol: Protocol) -> tuple[float, float]:
+    """The CR scoring window in ms from CS onset: end of the early period to US onset.
+
+    Same window as ``scoring_windows(...)["cr"]`` (CS1early .. US1onset in
+    EBCC_CSV.m); with the EBCC protocol that is 80-475 ms.
+    """
+    timing = protocol.timing
+    return (timing.early_end_ms - timing.cs_onset_ms,
+            timing.us_onset_ms - timing.cs_onset_ms)
 
 
 def group_trial_matrix(matrices: list[tuple[np.ndarray, np.ndarray, pd.DataFrame]]
@@ -171,13 +193,15 @@ def make_trial_waterfalls(
     groups: list[str] | None = None,
     fill: bool = False,
     raw: bool = False,
+    cr_only: bool = False,
 ) -> list[Path]:
     """Write ``trials_<session_id>.png`` and ``.svg`` for each selected session.
 
     With ``by_group``, one figure per group and session number instead,
     ``trials_<group>_S<NN>.png``, averaging the group's animals trial by
     trial. ``groups`` limits either mode to animals in those groups. With
-    ``raw`` the signal is not z-scored and file names end in ``_raw``.
+    ``raw`` the signal is not z-scored and file names end in ``_raw``. With
+    ``cr_only`` only the CR window is drawn (no UR) and file names end in ``_cr``.
     """
     if bin_ms <= 0:
         raise ValueError("bin_ms must be positive.")
@@ -190,7 +214,8 @@ def make_trial_waterfalls(
         if by_group:
             written += _group_waterfalls(chosen, preprocessed_dir, output_dir, protocol,
                                          sessions=sessions, bin_ms=bin_ms, zmax=zmax,
-                                         elev=elev, azim=azim, fill=fill, raw=raw)
+                                         elev=elev, azim=azim, fill=fill, raw=raw,
+                                         cr_only=cr_only)
             continue
         for animal in chosen:
             for session in animal.sessions:
@@ -198,11 +223,11 @@ def make_trial_waterfalls(
                     continue
                 centers, values, trials = trial_matrix(
                     preprocessed_dir / f"{session.session_id}.npz", protocol, bin_ms,
-                    raw=raw,
+                    raw=raw, cr_only=cr_only,
                 )
                 written.append(plot_trial_waterfall(
                     centers, values, trials,
-                    output_dir / f"trials_{session.session_id}{_suffix(raw)}.png",
+                    output_dir / f"trials_{session.session_id}{_suffix(raw, cr_only)}.png",
                     title=f"{animal.animal_id}, session {session.session_number}",
                     zmax=zmax, elev=elev, azim=azim, fill=fill, z_label=_z_label(raw),
                 ))
@@ -213,7 +238,7 @@ def make_trial_waterfalls(
 
 def _group_waterfalls(animals, preprocessed_dir: Path, output_dir: Path,
                       protocol: Protocol, *, sessions, bin_ms, zmax, elev, azim,
-                      fill=False, raw=False) -> list[Path]:
+                      fill=False, raw=False, cr_only=False) -> list[Path]:
     """One trial-by-trial group-mean waterfall per group and session number."""
     by_key: dict[tuple[str, int], list] = {}
     for animal in animals:
@@ -226,11 +251,11 @@ def _group_waterfalls(animals, preprocessed_dir: Path, output_dir: Path,
     written = []
     for (group, number), paths in sorted(by_key.items()):
         centers, values, table = group_trial_matrix(
-            [trial_matrix(path, protocol, bin_ms, raw=raw) for path in paths]
+            [trial_matrix(path, protocol, bin_ms, raw=raw, cr_only=cr_only) for path in paths]
         )
         written.append(plot_trial_waterfall(
             centers, values, table,
-            output_dir / f"trials_{_safe(group)}_S{number:02d}{_suffix(raw)}.png",
+            output_dir / f"trials_{_safe(group)}_S{number:02d}{_suffix(raw, cr_only)}.png",
             title=f"{group}, session {number} (n = {len(paths)} animals)",
             zmax=zmax, elev=elev, azim=azim, fill=fill, z_label=_z_label(raw),
         ))
@@ -242,9 +267,9 @@ def _safe(name: str) -> str:
     return "".join(c if c.isalnum() or c in "-_" else "_" for c in name)
 
 
-def _suffix(raw: bool) -> str:
-    """File-name ending, so raw figures don't overwrite z-scored ones."""
-    return "_raw" if raw else ""
+def _suffix(raw: bool, cr_only: bool = False) -> str:
+    """File-name ending, so raw or CR-only figures don't overwrite the default ones."""
+    return ("_raw" if raw else "") + ("_cr" if cr_only else "")
 
 
 def _z_label(raw: bool) -> str:

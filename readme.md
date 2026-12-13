@@ -114,7 +114,8 @@ are left empty instead of reported as 0.
 -**Trial waterfalls.** Trial 1 is in front and later trials recede, so CRs can be seen appearing as the animal learns. 
   Excluded trials are red. `--by-group` averages each trial number across a group's animals, `--fill` hides trials
   behind nearer ones, `--no-clip` shows UR peaks in full, and `--raw` plots the
-  signal as recorded (0–5) instead of z-scored.
+  signal as recorded (0–5) instead of z-scored. `--cr-only` cuts the time axis to the
+  protocol's CR window (80–475 ms after CS onset), leaving out the UR so the CRs set the height.
 
 - **Trial viewer.** An interactive window for checking how individual trials
   were scored. Arrow keys or the Prev/Next buttons move between trials, and `--only` limits it to CR, no-CR, or excluded trials.

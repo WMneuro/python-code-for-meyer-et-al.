@@ -145,7 +145,7 @@ def _trials(args: argparse.Namespace) -> int:
             animals=args.animals, bin_ms=args.bin_ms,
             zmax=float("inf") if args.no_clip else args.zmax,
             elev=args.elev, azim=args.azim, by_group=args.by_group, groups=args.group,
-            fill=args.fill, raw=args.raw,
+            fill=args.fill, raw=args.raw, cr_only=args.cr_only,
         )
     except (ManifestError, ProtocolError, FileNotFoundError, ValueError) as exc:
         print(f"Trial plot failed: {exc}", file=sys.stderr)
@@ -347,6 +347,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--raw", action="store_true",
         help="Plot the signal as recorded (0-5) instead of z-scoring it; "
         "writes trials_<session_id>_raw.png.",
+    )
+    trials.add_argument(
+        "--cr-only", action="store_true",
+        help="Plot only the CR window from the protocol (end of the early period to "
+        "US onset, 80-475 ms after CS onset for ebcc), so the UR is left out; "
+        "writes trials_<session_id>_cr.png.",
     )
     trials.add_argument(
         "--fill", action="store_true",

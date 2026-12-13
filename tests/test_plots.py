@@ -383,3 +383,39 @@ def test_trials_by_group(tmp_path, ebcc_csv):
     _, mean, table = group_trial_matrix([(centers, a, ta), (centers, b, tb)])
     np.testing.assert_allclose(mean[:, 0], [2.0, 2.0, 5.0])  # trial 2 ignores b's excluded 9
     assert table["n_animals"].tolist() == [2, 1, 1]
+
+
+def test_trials_cr_only_leaves_out_the_ur(tmp_path, ebcc_csv):
+    from meyer_et_al.protocol import load_protocol
+    from meyer_et_al.visualization.waterfall import cr_window_ms, trial_matrix
+
+    time_ms = np.arange(1, N_BINS + 1) * BIN_WIDTH
+    data = np.full((4, N_BINS), 0.1) + np.random.default_rng(7).normal(0, 0.01, (4, N_BINS))
+    data[:, (time_ms > 1040) & (time_ms < 1140)] = 5.0  # a big UR after the US
+    data[1, (time_ms > 800) & (time_ms < 900)] = 1.0  # a CR in trial 2
+    ebcc_csv(tmp_path / "data" / "R301_Session1.csv", data)
+    (tmp_path / "protocols").mkdir()
+    (tmp_path / "protocols" / "ebcc.yaml").write_text(REPO_PROTOCOL.read_text())
+    write_manifest(tmp_path / "manifest.yaml", tmp_path / "data")
+    manifest, prep, out = (str(tmp_path / p) for p in ("manifest.yaml", "prep", "trials"))
+    assert main(["preprocess", manifest, "-o", prep]) == 0
+
+    # the window comes from the protocol: CS1early .. US1onset, from CS onset
+    protocol = load_protocol(REPO_PROTOCOL)
+    assert cr_window_ms(protocol) == (80.0, 475.0)
+    full_centers, full, _ = trial_matrix(tmp_path / "prep" / "R301_S01.npz", protocol, 10.0)
+    centers, values, trials = trial_matrix(tmp_path / "prep" / "R301_S01.npz", protocol,
+                                           10.0, cr_only=True)
+    assert centers[0] - 5 == 80 and centers[-1] + 5 <= 475  # whole bins, none past the US
+    assert len(trials) == 4 and values.shape == (4, centers.size)
+    np.testing.assert_allclose(values, full[:, np.isin(full_centers, centers)])
+    assert values.max() < full.max()  # the UR is gone, the CR is the tallest thing left
+    assert values[1].max() == values.max()
+
+    # CLI: separate _cr files, default output unchanged
+    assert main(["trials", manifest, "-i", prep, "-o", out, "--cr-only"]) == 0
+    assert main(["trials", manifest, "-i", prep, "-o", out]) == 0
+    assert sorted(p.name for p in (tmp_path / "trials").glob("*.png")) == [
+        "trials_R301_S01.png", "trials_R301_S01_cr.png"]
+    assert main(["trials", manifest, "-i", prep, "-o", out, "--cr-only",
+                 "--bin-ms", "500"]) == 1  # bins wider than the window
